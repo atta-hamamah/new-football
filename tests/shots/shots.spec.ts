@@ -62,6 +62,17 @@ test('7v7 vs computer: charge, fireball, save', async ({ browser }) => {
   await page.goto('/');
   await page.click('#play-match');
   await shot(page, '07-match-menu');
+  // The live board needs a moment to show a move.
+  await page.click('#edit-tactics');
+  await page.click('#attack-wings');
+  await page.waitForTimeout(2200);
+  await shot(page, '07a-tactics-wings');
+  await page.click('#defence-press');
+  await page.waitForTimeout(1800);
+  await shot(page, '07b-tactics-press');
+  await page.click('#defence-press');
+  await page.click('#attack-wings');
+  await page.click('#resume');
   await page.click('#play-cpu');
   await until(page, () => (window as unknown as Hooks).__match?.view?.state === 'play');
   await page.waitForTimeout(1500);
@@ -119,6 +130,8 @@ test('7v7 vs computer: charge, fireball, save', async ({ browser }) => {
   await page.evaluate(() => {
     const sim = (window as unknown as Hooks).__match.session.sim;
     const striker = 11;
+    // Nobody of mine in the way of the shot.
+    for (let i = 1; i < 7; i++) Object.assign(sim.players[i], { x: -16, y: i * 3 });
     Object.assign(sim.players[striker], { x: 3, y: -15, fx: 0, fy: -1 });
     sim.ball.owner = striker;
     sim.shoot(striker, 1, false, 0.75);
@@ -148,7 +161,16 @@ test('Wi-Fi lobby and match', async ({ browser }) => {
   await shot(hostPage, '14-wifi-lobby-host');
   await shot(joinPage, '15-wifi-lobby-joiner');
   await hostPage.click('#start-match');
-  await until(joinPage, () => (window as unknown as Hooks).__match?.view?.state === 'play');
+  // The host's team kicks off: tap PASS until play starts.
+  await expect
+    .poll(
+      async () => {
+        await hostPage.keyboard.press('j', { delay: 120 });
+        return joinPage.evaluate(() => (window as unknown as Hooks).__match?.view?.state);
+      },
+      { timeout: 90_000 },
+    )
+    .toBe('play');
   await joinPage.waitForTimeout(1500);
   await shot(joinPage, '16-wifi-match-joiner');
 });

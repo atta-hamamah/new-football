@@ -8,7 +8,7 @@ export class Sfx {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
-  private crowd: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private crowd: { src: AudioBufferSourceNode; gain: GainNode; level: number } | null = null;
   muted = false;
 
   /** Browsers only allow audio after a user gesture. */
@@ -97,7 +97,7 @@ export class Sfx {
       gain.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + 1.5);
       src.connect(f).connect(gain).connect(this.master);
       src.start();
-      this.crowd = { src, gain };
+      this.crowd = { src, gain, level: -1 };
     } else if (!on && this.crowd) {
       const c = this.crowd;
       c.gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.6);
@@ -108,7 +108,10 @@ export class Sfx {
 
   /** Crowd tension rising during the run-up / aim. */
   tension(level: number): void {
-    if (this.crowd && this.ctx) this.crowd.gain.gain.setTargetAtTime(0.1 + level * 0.12, this.ctx.currentTime, 0.3);
+    // Asked every frame during a match: only act on a change you could hear.
+    if (!this.crowd || !this.ctx || Math.abs(level - this.crowd.level) < 0.08) return;
+    this.crowd.level = level;
+    this.crowd.gain.gain.setTargetAtTime(0.1 + level * 0.12, this.ctx.currentTime, 0.3);
   }
 
   kick(power = 1): void {
@@ -178,6 +181,23 @@ export class Sfx {
   fireball(): void {
     this.burst(0.7, 'lowpass', 1800, 0.55, 0.01, 300);
     this.tone(90, 0.4, 'sawtooth', 0.12, 0, 40);
+  }
+
+  /** A tackle: boot on ball. */
+  tackle(): void {
+    this.tone(210, 0.09, 'triangle', 0.3, 0, 80);
+    this.burst(0.07, 'bandpass', 900, 0.4, 0.003, 400);
+  }
+
+  /** A lunge or a cut: a quick rush of air over the grass. */
+  swish(): void {
+    this.burst(0.16, 'bandpass', 1500, 0.16, 0.02, 600);
+  }
+
+  /** The crowd joins in with a passing move, louder the longer it goes on (0..1). */
+  ole(k: number): void {
+    this.burst(0.5, 'bandpass', 520, 0.22 + 0.25 * k, 0.12, 820);
+    this.tone(330, 0.32, 'triangle', 0.03 + 0.03 * k, 0.02, 440);
   }
 
   click(): void {

@@ -5,13 +5,15 @@ import { save } from '../ui/save';
 import { MatchMode } from './matchMode';
 import type { Session } from './session';
 import { LocalSession } from './session';
-import { isTactic } from './tactics';
+import { parseTactics } from './tactics';
+import { closeTactics, tacticsButton } from './tacticsButton';
 
 export let current: MatchMode | null = null;
 
 /** Starts a match screen for any session (local or Wi-Fi). */
 export function playSession(stage: Stage, session: Session, back: () => void): MatchMode {
   showScreen(null);
+  closeTactics();
   const mode = new MatchMode(stage, session, () => {
     current = null;
     stage.idle(); // destroys the match (and closes its session)
@@ -62,14 +64,13 @@ export function showMatchMenu(stage: Stage, back: () => void): void {
             { class: 'col' },
             h('div', { class: 'section-title' }, '🤖 VS COMPUTER'),
             h('div', { class: 'chips' }, ...chips),
+            tacticsButton(),
             h(
               'button',
               {
                 class: 'btn big',
                 id: 'play-cpu',
-                onclick: go(() =>
-                  playSession(stage, new LocalSession(difficulty, 180, isTactic(save.tactic) ? save.tactic : 'balanced'), again),
-                ),
+                onclick: go(() => playSession(stage, new LocalSession(difficulty, 180, parseTactics(save.tactics)), again)),
               },
               'Kick off',
             ),
@@ -114,7 +115,7 @@ export function showMatchMenu(stage: Stage, back: () => void): void {
           h(
             'p',
             {},
-            'Left thumb moves, past the edge sprints. PASS: tap = to the nearest teammate the stick points at, hold until the ring is full = long ball to the far one (nobody can touch it until it lands). SHOOT: hold to power up, release to shoot (full power = 🔥 fireball). Aim with the stick: up / down = that post, centred = middle, at the edge = high.',
+            'Left thumb runs, past the edge sprints. PASS: tap to find the teammate shown, hold till the ring is full for a long ball. SHOOT: hold for power, aim with the stick. Flick back against your run to cut past a man.',
           ),
         ),
         h(
@@ -124,7 +125,7 @@ export function showMatchMenu(stage: Stage, back: () => void): void {
           h(
             'p',
             {},
-            'Touch the man on the ball to win it: the ball moves away with you. PASS: tap = switch to the player nearest the ball, hold = chase the ball. When they shoot: push the stick toward the ball and tap a button to dive.',
+            'Touch the man on the ball to win it. PASS: tap to switch player, hold to chase. A red glow means a lunge is coming at you. When they shoot, push the stick toward the ball and tap to dive.',
           ),
         ),
         h(
@@ -134,7 +135,7 @@ export function showMatchMenu(stage: Stage, back: () => void): void {
           h(
             'p',
             {},
-            'Pause (top left, or Esc) to pick how your team attacks: Balanced, Possession or Direct. Change it any time, even mid-match. SHOOT while your pass is on its way = a first-time shot.',
+            'Mix a general style with an attack plan and a defence plan. Tap the plan at the top left to change it mid-match. SHOOT while your pass is on its way for a first-time shot.',
           ),
         ),
       ),

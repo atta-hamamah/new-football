@@ -36,6 +36,46 @@ describe('protocol', () => {
   });
 });
 
+describe('tactics over Wi-Fi', () => {
+  it('each side kicks off with what it set up beforehand, changes it mid-match, and keeps it for a rematch', async () => {
+    const net = loopbackBackend();
+    const host = new LanHost(net.host(), 'Atta');
+    await host.open();
+    const guest = new LanClient(net.client(), 'Sam');
+    const games = await new Promise<{ id: string; name: string; address: string }[]>((res) => {
+      void net.client().discover((g) => res(g));
+    });
+    const mine = { style: 'direct', attack: 'onetwo', defence: 'press' } as const;
+    const theirs = { style: 'possession', attack: 'wings', defence: 'block' } as const;
+    host.setTactics(mine);
+    await guest.join(games[0]);
+    guest.setTactics(theirs);
+    await flush();
+    await flush();
+    // They swap sides in the lobby: the tactics go with the player, not with the shirt.
+    host.setTeam(0, 1);
+    host.setTeam(1, 0);
+    host.start(60);
+    expect(host.sim!.tactics).toEqual([theirs, mine]);
+
+    const next = { style: 'balanced', attack: 'fluid', defence: 'man' } as const;
+    guest.setTactics(next);
+    await flush();
+    await flush();
+    expect(host.sim!.tactics).toEqual([next, mine]);
+    // Both screens are told.
+    for (let f = 0; f < 6; f++) {
+      host.update(1 / 60, NO_INPUT);
+      await flush();
+    }
+    expect(guest.update(0, NO_INPUT).view!.tactics).toEqual([next, mine]);
+
+    host.restart();
+    expect(host.sim!.tactics).toEqual([next, mine]);
+    host.close();
+  });
+});
+
 describe('host + clients over a network', () => {
   it('discovers, joins, picks teams, starts and plays', async () => {
     const net = loopbackBackend();

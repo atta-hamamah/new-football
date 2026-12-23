@@ -2,8 +2,8 @@
 // or decoded from network snapshots and interpolated (clients).
 
 import type { MatchSim } from './sim';
-import { type Tactic, TACTIC_IDS } from './tactics';
-import type { MatchEvent, MatchState, ShotArea, Team } from './types';
+import { ATTACK_IDS, DEFAULT_TACTICS, DEFENCE_IDS, TACTIC_IDS, type TeamTactics } from './tactics';
+import { CALL_KINDS, type MatchEvent, type MatchState, type ShotArea, type Team } from './types';
 
 export interface PlayerView {
   x: number;
@@ -15,6 +15,10 @@ export interface PlayerView {
   /** Human slot controlling this player, -1 = computer. */
   human: number;
   sprinting: boolean;
+  /** Computer players: calling for the ball, on a run, going in for a tackle. */
+  calling: boolean;
+  running: boolean;
+  lunging: boolean;
   /** Shot charge 0..1 while a human holds SHOOT, else -1. */
   charge: number;
   /** Long-ball charge 0..1 while a human holds PASS on the ball, else -1. */
@@ -48,8 +52,8 @@ export interface ViewState {
   ball: { x: number; y: number; z: number; owner: number };
   players: PlayerView[];
   duel: DuelView | null;
-  /** Each team's attacking tactic. */
-  tactics: [Tactic, Tactic];
+  /** What each team is playing. */
+  tactics: [TeamTactics, TeamTactics];
 }
 
 export function viewFromSim(sim: MatchSim): ViewState {
@@ -70,6 +74,9 @@ export function viewFromSim(sim: MatchSim): ViewState {
       role: p.role,
       human: p.human,
       sprinting: p.sprinting,
+      calling: p.human < 0 && sim.brain[i].call > 0,
+      running: p.human < 0 && sim.brain[i].run > 0 && sim.brain[i].feint <= 0,
+      lunging: p.human < 0 && (sim.brain[i].windup > 0 || sim.brain[i].lunge > 0),
       charge: sim.chargeOf(i),
       passCharge: sim.passChargeOf(i),
     })),
@@ -91,7 +98,7 @@ export function viewFromSim(sim: MatchSim): ViewState {
             sy: d.sy,
           }
         : null,
-    tactics: [sim.tactic[0], sim.tactic[1]],
+    tactics: [{ ...sim.tactics[0] }, { ...sim.tactics[1] }],
   };
 }
 
@@ -103,7 +110,7 @@ const OUTCOMES = [null, 'goal', 'saved'] as const;
 const HEADER = 27;
 const PER_PLAYER = 8;
 
-const EVENT_TYPES: MatchEvent['type'][] = ['kick', 'pass', 'steal', 'shot', 'goal', 'save', 'whistle', 'bounce'];
+const EVENT_TYPES: MatchEvent['type'][] = ['kick', 'pass', 'steal', 'shot', 'goal', 'save', 'whistle', 'bounce', 'lunge', 'call'];
 
 function encodeEvent(e: MatchEvent): [number, number, number] {
   const t = EVENT_TYPES.indexOf(e.type);
@@ -114,7 +121,10 @@ function encodeEvent(e: MatchEvent): [number, number, number] {
       return [t, e.from, e.to];
     case 'steal':
     case 'save':
+    case 'lunge':
       return [t, e.by, 0];
+    case 'call':
+      return [t, e.by, CALL_KINDS.indexOf(e.kind)];
     case 'shot':
       return [t, e.by, AREAS.indexOf(e.area)];
     case 'goal':
@@ -136,6 +146,10 @@ function decodeEvent(t: number, a: number, b: number, v: ViewState): MatchEvent 
       return { type: 'steal', by: a };
     case 'save':
       return { type: 'save', by: a };
+    case 'lunge':
+      return { type: 'lunge', by: a };
+    case 'call':
+      return { type: 'call', by: a, kind: CALL_KINDS[b] ?? 'tackle' };
     case 'shot':
       return { type: 'shot', by: a, area: AREAS[b] };
     case 'goal':
@@ -145,6 +159,19 @@ function decodeEvent(t: number, a: number, b: number, v: ViewState): MatchEvent 
     default:
       return { type: 'bounce' };
   }
+}
+
+/** A team's three tactic layers in one small number, one decimal digit each. */
+function packTactics(t: TeamTactics): number {
+  return TACTIC_IDS.indexOf(t.style) * 100 + ATTACK_IDS.indexOf(t.attack) * 10 + DEFENCE_IDS.indexOf(t.defence);
+}
+
+function unpackTactics(n: number): TeamTactics {
+  return {
+    style: TACTIC_IDS[Math.floor(n / 100)] ?? DEFAULT_TACTICS.style,
+    attack: ATTACK_IDS[Math.floor(n / 10) % 10] ?? DEFAULT_TACTICS.attack,
+    defence: DEFENCE_IDS[n % 10] ?? DEFAULT_TACTICS.defence,
+  };
 }
 
 export function encodeSnapshot(v: ViewState, events: readonly MatchEvent[]): Float32Array {
@@ -177,12 +204,13 @@ export function encodeSnapshot(v: ViewState, events: readonly MatchEvent[]): Flo
     d?.window ?? 0,
     d?.sx ?? 0,
     d?.sy ?? 0,
-    TACTIC_IDS.indexOf(v.tactics[0]),
-    TACTIC_IDS.indexOf(v.tactics[1]),
+    packTactics(v.tactics[0]),
+    packTactics(v.tactics[1]),
   ]);
   let o = HEADER;
   for (const p of v.players) {
-    out.set([p.x, p.y, p.fx, p.fy, p.team * 8 + p.role, (p.human + 1) * 2 + (p.sprinting ? 1 : 0), p.charge, p.passCharge], o);
+    const flags = (p.sprinting ? 1 : 0) | (p.calling ? 2 : 0) | (p.running ? 4 : 0) | (p.lunging ? 8 : 0);
+    out.set([p.x, p.y, p.fx, p.fy, p.team * 8 + p.role, (p.human + 1) * 16 + flags, p.charge, p.passCharge], o);
     o += PER_PLAYER;
   }
   out[o++] = events.length;
@@ -221,7 +249,7 @@ export function decodeSnapshot(f: Float32Array): { view: ViewState; events: Matc
         }
       : null,
     players: [],
-    tactics: [TACTIC_IDS[f[25]] ?? 'balanced', TACTIC_IDS[f[26]] ?? 'balanced'],
+    tactics: [unpackTactics(f[25]), unpackTactics(f[26])],
   };
   let o = HEADER;
   for (let i = 0; i < n; i++) {
@@ -234,8 +262,11 @@ export function decodeSnapshot(f: Float32Array): { view: ViewState; events: Matc
       fy: f[o + 3],
       team: Math.floor(tr / 8) as Team,
       role: tr % 8,
-      human: Math.floor(hs / 2) - 1,
-      sprinting: hs % 2 === 1,
+      human: Math.floor(hs / 16) - 1,
+      sprinting: (hs & 1) !== 0,
+      calling: (hs & 2) !== 0,
+      running: (hs & 4) !== 0,
+      lunging: (hs & 8) !== 0,
       charge: f[o + 6],
       passCharge: f[o + 7],
     });

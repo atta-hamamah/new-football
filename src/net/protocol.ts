@@ -3,7 +3,7 @@
 
 import type { Input, Team } from '../match/types';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 export const enum Msg {
   Hello = 1,
@@ -14,14 +14,19 @@ export const enum Msg {
   Input = 6,
   Snap = 7,
   Bye = 8,
-  /** A player picks their team's attacking tactic (any time, also mid-match). */
-  Tactic = 9,
+  /** A player picks what their team plays (any time, also mid-match). */
+  Tactics = 9,
 }
 
 export interface LobbyPlayer {
   slot: number;
   name: string;
   team: Team;
+}
+
+/** Whose tactics a team kicks off with: the player who has been in the game longest. */
+export function captainOf(players: readonly LobbyPlayer[], team: Team): LobbyPlayer | undefined {
+  return players.filter((p) => p.team === team).sort((a, b) => a.slot - b.slot)[0];
 }
 
 export interface HelloMsg {
@@ -46,8 +51,10 @@ export interface StartMsg {
 export interface ByeMsg {
   reason: string;
 }
-export interface TacticMsg {
-  tactic: string;
+export interface TacticsMsg {
+  style: string;
+  attack: string;
+  defence: string;
 }
 
 const enc = new TextEncoder();

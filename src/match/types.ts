@@ -126,6 +126,10 @@ export const LONG_BALL_RANGE = 40;
 
 export const NO_INPUT: Input = { mx: 0, my: 0, pass: false, shoot: false, dive: -1 };
 
+/** Moments worth a shout over the player: a give-and-go, a cut past a tackle, winning it straight back... */
+export const CALL_KINDS = ['onetwo', 'overlap', 'through', 'cut', 'intercept', 'winback', 'tackle', 'volley', 'block'] as const;
+export type CallKind = (typeof CALL_KINDS)[number];
+
 export type MatchEvent =
   | { type: 'kick'; x: number; y: number; power: number }
   | { type: 'pass'; from: number; to: number }
@@ -134,6 +138,8 @@ export type MatchEvent =
   | { type: 'goal'; team: Team; by: number }
   | { type: 'save'; by: number }
   | { type: 'whistle'; long: boolean }
+  | { type: 'lunge'; by: number }
+  | { type: 'call'; by: number; kind: CallKind }
   | { type: 'bounce' };
 
 /** Goal y for the goal a team attacks. */

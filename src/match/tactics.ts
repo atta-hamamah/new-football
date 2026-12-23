@@ -1,7 +1,10 @@
-// Attacking tactics: how the players without the ball move while their team has it.
-// Every outfield player has a fixed role (shirt number) and each tactic gives that role a job:
-// where it lives relative to the ball, how far it looks around for open space, how close it
-// comes to the man on the ball and how keen it is to run in behind for a through ball.
+// A team's tactics come in three layers that work together:
+//   style    how it keeps and moves the ball in general (balanced, possession, direct)
+//   attack   how it makes chances (wing play, give & go, false nine), or 'standard' for no special plan
+//   defence  what it does without the ball (high press, man to man, low block), or 'standard'
+// Every outfield player has a fixed role (shirt number) and the style gives that role a job: where it
+// lives relative to the ball, how far it looks around for open space, how close it comes to the man on
+// the ball and how keen it is to run in behind. The attack plan then reshapes those jobs.
 // Team coordinates throughout: the team attacks +y, x < 0 is its left.
 
 import { HALF_L } from './types';
@@ -130,4 +133,291 @@ export const TACTICS: Record<Tactic, TacticDef> = {
 
 export function isTactic(v: unknown): v is Tactic {
   return typeof v === 'string' && (TACTIC_IDS as readonly string[]).includes(v);
+}
+
+// --- the attack plan: how chances are made, on top of the style -------------------------------------
+
+/** 'standard' = no special plan: the style on its own. */
+export type AttackPlan = 'standard' | 'wings' | 'onetwo' | 'fluid';
+export const ATTACK_IDS: readonly AttackPlan[] = ['standard', 'wings', 'onetwo', 'fluid'];
+
+export interface AttackDef {
+  id: AttackPlan;
+  name: string;
+  blurb: string;
+  /** Changes each line's job (given the left-side job of the style). */
+  back: (j: Job) => Job;
+  wing: (j: Job) => Job;
+  striker: (j: Job) => Job;
+  mid: (j: Job) => Job;
+  space: number;
+  far: number;
+  runners: number;
+  /** 0..1: how often a passer sprints on for the return ball. */
+  oneTwo: number;
+  /** 0..1: how often a defender overlaps the wide man on the ball. */
+  overlap: number;
+  /** 0..1: how often someone runs beyond the receiver while the pass is still on its way. */
+  third: number;
+  /** 0..1: how often the striker drops off to show for the ball, dragging his marker with him. */
+  drop: number;
+  /** Extra worth of a pass out to the wing, and of a cross into the box (computer). */
+  wide: number;
+  cross: number;
+}
+
+const same = (j: Job): Job => j;
+
+export const ATTACKS: Record<AttackPlan, AttackDef> = {
+  standard: {
+    id: 'standard',
+    name: 'Standard',
+    blurb: 'No special plan.',
+    back: same,
+    wing: same,
+    striker: same,
+    mid: same,
+    space: 0,
+    far: 0,
+    runners: 0,
+    oneTwo: 0.25,
+    overlap: 0.25,
+    third: 0.2,
+    drop: 0.1,
+    wide: 0,
+    cross: 0.4,
+  },
+  wings: {
+    id: 'wings',
+    name: 'Wing Play',
+    blurb: 'Wingers hug the line, 2 and 3 overlap, everyone else floods the box for the cross.',
+    back: (j) => ({ ...j, x: j.x * 1.15, overlap: (j.overlap ?? 0) + 3 }),
+    wing: (j) => ({ ...j, x: -18, follow: 0.06, ahead: j.ahead + 1, roam: 4, near: 9, runs: Math.min(j.runs, 0.4) }),
+    striker: (j) => ({ ...j, follow: 0.15, max: j.max + 2 }),
+    mid: (j) => ({ ...j, ahead: j.ahead + 2, top: HALF_L - 11 }),
+    space: 1,
+    far: 6,
+    runners: 0,
+    oneTwo: 0.15,
+    overlap: 0.95,
+    third: 0.2,
+    drop: 0,
+    wide: 1.6,
+    cross: 1,
+  },
+  onetwo: {
+    id: 'onetwo',
+    name: 'Give & Go',
+    blurb: 'Pass and sprint: the passer bursts past his man for the return, a third man runs beyond.',
+    back: (j) => ({ ...j, ahead: j.ahead + 2, near: 5 }),
+    wing: (j) => ({ ...j, x: j.x * 0.78, follow: j.follow + 0.2, ahead: j.ahead - 1, near: 6 }),
+    striker: (j) => ({ ...j, ahead: j.ahead * 0.75, follow: j.follow + 0.1, near: 7 }),
+    mid: (j) => ({ ...j, ahead: j.ahead + 1, follow: j.follow + 0.15, near: 5 }),
+    space: -1,
+    far: -3,
+    runners: 1,
+    oneTwo: 1,
+    overlap: 0.2,
+    third: 0.8,
+    drop: 0.15,
+    wide: 0,
+    cross: 0.2,
+  },
+  fluid: {
+    id: 'fluid',
+    name: 'False Nine',
+    blurb: 'The 7 drops off and drags his marker out; 5, 6 and the 4 dart into the hole he leaves.',
+    back: same,
+    wing: (j) => ({ ...j, x: j.x * 0.68, ahead: j.ahead + 3, max: j.max + 3, runs: 1, top: HALF_L - 6 }),
+    striker: (j) => ({ ...j, ahead: 2, min: -5, max: 7, near: 7, roam: 7, runs: 0.1 }),
+    mid: (j) => ({ ...j, ahead: j.ahead + 3, max: j.max + 8, top: HALF_L - 8, runs: 0.7 }),
+    space: 0,
+    far: 0,
+    runners: 1,
+    oneTwo: 0.35,
+    overlap: 0.15,
+    third: 0.6,
+    drop: 1,
+    wide: -0.4,
+    cross: 0.3,
+  },
+};
+
+// --- the defence plan: what the team does without the ball -----------------------------------------
+
+export type DefencePlan = 'standard' | 'press' | 'man' | 'block';
+export const DEFENCE_IDS: readonly DefencePlan[] = ['standard', 'press', 'man', 'block'];
+
+export interface DefenceDef {
+  id: DefencePlan;
+  name: string;
+  blurb: string;
+  /** The man on the ball is closed down when he is below this line (team y; HALF_L = everywhere). */
+  engage: number;
+  /** This close to its own goal (m) it stops waiting: two on the ball, and straight in for the tackle. */
+  guard: number;
+  /** How many hunt the ball together. */
+  hunters: number;
+  /** Seconds after losing the ball in which everyone near it swarms to win it back. */
+  counterPress: number;
+  /** The back line: metres behind the ball, and the lowest and highest it goes (team y). */
+  behind: number;
+  low: number;
+  high: number;
+  /** How deep the striker comes back (team y): higher = left up the pitch for the counter. */
+  outlet: number;
+  /** Width of the block, and the depth between its lines (1 = normal). */
+  width: number;
+  depth: number;
+  /** How close markers stand (m), how far from home they pick a man up, and whether they follow him anywhere. */
+  mark: number;
+  zone: number;
+  man: boolean;
+  /** Patience in front of the man on the ball before going in for the tackle (1 = normal). */
+  patience: number;
+  /** Seconds of flat-out counter-attack after winning the ball. */
+  counter: number;
+}
+
+export const DEFENCES: Record<DefencePlan, DefenceDef> = {
+  standard: {
+    id: 'standard',
+    name: 'Standard',
+    blurb: 'No special plan.',
+    engage: 14,
+    guard: 18,
+    hunters: 1,
+    counterPress: 1,
+    behind: 9,
+    low: -HALF_L + 5,
+    high: -2,
+    outlet: -9,
+    width: 1,
+    depth: 1,
+    mark: 2.7,
+    zone: 12,
+    man: false,
+    patience: 1,
+    counter: 1.5,
+  },
+  press: {
+    id: 'press',
+    name: 'High Press',
+    blurb: 'Hunt in packs and swarm the ball the moment it is lost. Leaves space behind, and tires legs.',
+    engage: HALF_L,
+    guard: 18,
+    hunters: 2,
+    counterPress: 2.4,
+    behind: 6.5,
+    low: -HALF_L + 5,
+    high: 8,
+    outlet: -4,
+    width: 0.92,
+    depth: 0.85,
+    mark: 2.4,
+    zone: 11,
+    man: false,
+    patience: 1,
+    counter: 2,
+  },
+  man: {
+    id: 'man',
+    name: 'Man to Man',
+    blurb: 'Everyone has a shadow: tight on his own man wherever he runs. Lose your duel and he is away.',
+    engage: 8,
+    guard: 18,
+    hunters: 1,
+    counterPress: 1,
+    behind: 9,
+    low: -HALF_L + 5,
+    high: 0,
+    outlet: -9,
+    width: 1,
+    depth: 1,
+    mark: 2.5,
+    zone: 60,
+    man: true,
+    patience: 1.1,
+    counter: 1.5,
+  },
+  block: {
+    id: 'block',
+    name: 'Low Block',
+    blurb: 'Two tight lines in front of the box. Soak it up, then break at full speed.',
+    engage: 0,
+    guard: 27,
+    hunters: 1,
+    counterPress: 0,
+    behind: 7,
+    low: -HALF_L + 5,
+    high: -11,
+    outlet: 5,
+    width: 0.72,
+    depth: 0.68,
+    mark: 1.6,
+    zone: 10,
+    man: false,
+    patience: 0.8,
+    counter: 4.5,
+  },
+};
+
+// --- all together -----------------------------------------------------------------------------------
+
+/** Everything a team plays: the general style, how it makes chances, and what it does without the ball. */
+export interface TeamTactics {
+  style: Tactic;
+  attack: AttackPlan;
+  defence: DefencePlan;
+}
+
+export const DEFAULT_TACTICS: TeamTactics = { style: 'balanced', attack: 'standard', defence: 'standard' };
+
+/** Reads tactics from a save file or the network: anything unknown falls back to the default. */
+export function parseTactics(v: unknown): TeamTactics {
+  const o = (typeof v === 'object' && v !== null ? v : {}) as Partial<Record<keyof TeamTactics, unknown>>;
+  return {
+    style: isTactic(o.style) ? o.style : DEFAULT_TACTICS.style,
+    attack: ATTACK_IDS.find((a) => a === o.attack) ?? DEFAULT_TACTICS.attack,
+    defence: DEFENCE_IDS.find((d) => d === o.defence) ?? DEFAULT_TACTICS.defence,
+  };
+}
+
+/** How a team attacks once its style and its attack plan are put together. */
+export interface AttackShape extends TacticDef {
+  plan: AttackDef;
+}
+
+const shapes = new Map<string, AttackShape>();
+
+export function attackShape(style: Tactic, plan: AttackPlan): AttackShape {
+  const key = `${style}+${plan}`;
+  let s = shapes.get(key);
+  if (!s) {
+    const t = TACTICS[style];
+    const a = ATTACKS[plan];
+    const [, back, , wing, , striker, mid] = t.jobs as [null, Job, Job, Job, Job, Job, Job];
+    s = {
+      ...t,
+      plan: a,
+      jobs: jobs(a.back(back), a.wing(wing), a.striker(striker), a.mid(mid)),
+      space: t.space + a.space,
+      far: t.far + a.far,
+      runners: t.runners + a.runners,
+    };
+    shapes.set(key, s);
+  }
+  return s;
+}
+
+/** What a mix of attack and defence plans is called. */
+const IDENTITY: Record<AttackPlan, Record<DefencePlan, string>> = {
+  standard: { standard: 'By the book', press: 'All Over You', man: 'Shadow Squad', block: 'The Fortress' },
+  wings: { standard: 'Flying Wingers', press: 'Storm the Flanks', man: 'Wide & Tight', block: 'Soak & Cross' },
+  onetwo: { standard: 'Quick Feet', press: 'Total Football', man: 'Dance & Duel', block: 'Rope-a-Dope' },
+  fluid: { standard: 'Ghost Striker', press: 'Heavy Metal', man: 'Chaos Theory', block: 'Smash & Grab' },
+};
+
+export function identityOf(t: TeamTactics): string {
+  return IDENTITY[t.attack][t.defence];
 }

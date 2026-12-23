@@ -4,7 +4,7 @@
 import type { Session } from '../match/session';
 import { SimRunner } from '../match/session';
 import { MatchSim } from '../match/sim';
-import { isTactic, type Tactic } from '../match/tactics';
+import { DEFAULT_TACTICS, parseTactics, type TeamTactics } from '../match/tactics';
 import { type Input, type MatchEvent, NO_INPUT, type Team } from '../match/types';
 import { encodeSnapshot, type ViewState, viewFromSim } from '../match/view';
 import {
@@ -15,12 +15,13 @@ import {
   encodeSnap,
   type HelloMsg,
   type LobbyMsg,
+  captainOf,
   type LobbyPlayer,
   Msg,
   msgType,
   PROTOCOL_VERSION,
   type StartMsg,
-  type TacticMsg,
+  type TacticsMsg,
   type TeamMsg,
 } from './protocol';
 import type { HostTransport } from './transport';
@@ -33,8 +34,10 @@ export class LanHost implements Session {
   readonly canRestart = true;
   readonly canPause = false;
   paused = false;
-  /** Each team's tactic as its players last picked it (kept for rematches). */
-  private readonly tactics: [Tactic, Tactic] = ['balanced', 'balanced'];
+  /** What each player brought along, by slot. A team kicks off with its first player's. */
+  private readonly brought = new Map<number, TeamTactics>();
+  /** What each team plays, as its players last picked it in the match (kept for rematches). */
+  private readonly tactics: [TeamTactics, TeamTactics] = [DEFAULT_TACTICS, DEFAULT_TACTICS];
   readonly names = new Map<number, string>();
   players: LobbyPlayer[] = [];
   started = false;
@@ -113,10 +116,9 @@ export class LanHost implements Session {
         if (slot !== undefined) this.inputs.set(slot, decodeInput(data));
         break;
       }
-      case Msg.Tactic: {
+      case Msg.Tactics: {
         const p = this.players.find((x) => x.slot === this.peerSlot.get(peer));
-        const t = decodeJson<TacticMsg>(data).tactic;
-        if (p && isTactic(t)) this.applyTactic(p.team, t);
+        if (p) this.pickTactics(p, parseTactics(decodeJson<TacticsMsg>(data)));
         break;
       }
       default:
@@ -130,18 +132,22 @@ export class LanHost implements Session {
     this.peerSlot.delete(peer);
     this.players = this.players.filter((p) => p.slot !== slot);
     this.inputs.delete(slot);
+    this.brought.delete(slot);
     // Their player is handed back to the computer.
     this.runner?.sim.removeHuman(slot);
     this.broadcastLobby();
   }
 
-  setTactic(t: Tactic): void {
-    this.applyTactic(this.myTeam, t);
+  setTactics(t: TeamTactics): void {
+    this.pickTactics(this.players[0], t);
   }
 
-  private applyTactic(team: Team, t: Tactic): void {
-    this.tactics[team] = t;
-    this.runner?.sim.setTactic(team, t);
+  /** Before kick-off a player's tactics go with them, whichever team they end up in; after it they are the team's. */
+  private pickTactics(p: LobbyPlayer, t: TeamTactics): void {
+    this.brought.set(p.slot, t);
+    if (!this.started) return;
+    this.tactics[p.team] = t;
+    this.runner?.sim.setTactics(p.team, t);
   }
 
   setTeam(slot: number, team: Team): void {
@@ -159,12 +165,18 @@ export class LanHost implements Session {
 
   start(duration = this.duration): void {
     this.duration = duration;
+    if (!this.started) {
+      for (const team of [0, 1] as Team[]) {
+        const first = captainOf(this.players, team);
+        this.tactics[team] = (first && this.brought.get(first.slot)) ?? DEFAULT_TACTICS;
+      }
+    }
     this.started = true;
     const roster = [...this.players];
     this.runner = new SimRunner(() => {
       const sim = new MatchSim({ duration, difficulty: 1, seed: (Math.random() * 2 ** 32) >>> 0 });
       for (const p of roster) if (this.players.some((q) => q.slot === p.slot)) sim.addHuman(p.slot, p.team, p.name);
-      for (const team of [0, 1] as Team[]) if (sim.teamHasHuman(team)) sim.setTactic(team, this.tactics[team]);
+      for (const team of [0, 1] as Team[]) if (sim.teamHasHuman(team)) sim.setTactics(team, this.tactics[team]);
       return sim;
     });
     this.transport.broadcast(encodeJson(Msg.Start, { duration, players: roster } satisfies StartMsg));

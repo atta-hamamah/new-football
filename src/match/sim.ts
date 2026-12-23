@@ -3,11 +3,13 @@
 
 import { Rng } from '../core/rng';
 import { type Zone, ZONES } from '../duel/goal';
-import { aiThink, type Brain, newBrain, newPlan, type TeamPlan } from './ai';
-import type { Tactic } from './tactics';
+import { type AiMove, aiThink, type Brain, newBrain, newPlan, onPass, type RunKind, type TeamPlan } from './ai';
+import { passTargetFor } from './passing';
+import { ATTACK_IDS, DEFAULT_TACTICS, DEFENCE_IDS, type TeamTactics } from './tactics';
 import {
   attackGoalY,
   type Ball,
+  type CallKind,
   DISC_R,
   DT,
   type Duel,
@@ -29,7 +31,6 @@ import {
   chargeToPower,
   FIREBALL,
   isLongBall,
-  LONG_BALL_RANGE,
   PASS_TAP,
   passCharge,
 } from './types';
@@ -46,6 +47,8 @@ export const DRIBBLE_JOG = 7.2;
 const SPRINT_TURN = 4.5;
 const SPRINT_TURN_BALL = 3;
 const PICKUP = 1.15;
+/** ...and for the other team to cut out a pass at full speed: it has to be hit almost at them, not just near them. */
+const CUT_OUT = 0.85;
 /** Touching the ball carrier takes the ball: as soon as the drawn discs meet, so what you see is what counts. */
 const TACKLE = DISC_R * 2 + 0.1;
 /** Whoever wins the ball (a tackle or picking it up) can't be tackled for this long (seconds): time to get away. */
@@ -62,7 +65,7 @@ const FRICTION_K = 0.6;
 const FRICTION_C = 3.2;
 const GRAVITY = 12;
 /** Every ground pass travels at this speed (m/s), whatever the distance, until someone takes it. */
-export const PASS_SPEED = 17.5;
+export const PASS_SPEED = 19.5;
 /** Control moves from the passer to the receiver this many seconds before the ball gets there. */
 const SWITCH_BEFORE = 0.3;
 /** Seconds a computer player on the ball takes to control it before deciding what to do with it. */
@@ -71,6 +74,27 @@ const FIRST_TOUCH = 0.35;
 const STRIKE_REACH = 1.8;
 /** How fast (rad/s) a long ball bends towards its receiver while in the air. */
 const HOMING = 1.6;
+/** How quickly computer players can change speed (m/s2), easy to hard: turn one the wrong way and he is slow to recover. */
+const AI_ACCEL = [28, 34, 40];
+/** How fast (rad/s) computer players turn to face something. */
+const AI_TURN = 11;
+/**
+ * The cut: flick the stick back against your run with the ball and it is dragged away in the new direction,
+ * out of reach of a tackle for a moment. This fast, for this long (seconds), then not again for a while.
+ */
+const CUT_SPEED = 9;
+const CUT_TIME = 0.2;
+const CUT_GUARD = 0.32;
+const CUT_COOLDOWN = 1.3;
+/** Seconds of flat-out sprinting that empty a computer player's legs, and of easing off that fill them again. */
+const TIRE = 6;
+const REST = 9;
+/** A shot is blocked by a defender this near its path (m), between these distances from the ball (m). */
+const BLOCK_WIDTH = 0.62;
+const BLOCK_NEAR = 0.9;
+const BLOCK_FAR = 6;
+/** Seconds of celebration after a goal. */
+const CELEBRATE = 3.4;
 /** Holding PASS without the ball for longer than this makes your player chase it. */
 const CHASE_HOLD = 0.2;
 /** Seconds after the whistle before an idle human's kickoff is taken for them. */
@@ -142,10 +166,25 @@ export class MatchSim {
   readonly brain: Brain[] = [];
   /** Where each team's players are heading off the ball (see ai.ts). */
   readonly plans: [TeamPlan, TeamPlan] = [newPlan(), newPlan()];
-  /** Each team's attacking tactic. A team without a human picks its own and changes it with the score. */
-  readonly tactic: [Tactic, Tactic];
-  private readonly baseTactic: [Tactic, Tactic];
-  private readonly tacticPicked: [boolean, boolean] = [false, false];
+  /** What each team plays. A team without a human picks its own and changes it with the score. */
+  readonly tactics: [TeamTactics, TeamTactics];
+  private readonly baseTactics: [TeamTactics, TeamTactics];
+  private readonly tacticsPicked: [boolean, boolean] = [false, false];
+  /** The tick the last pass was played, by whom, and the run its receiver was on (null = none). */
+  passTick = 0;
+  lastPasser = -1;
+  private passRunKind: RunKind | null = null;
+  /** Whether a computer receiver in front of goal hits the pass first time. */
+  private volley = false;
+  /** Who scored last, for the celebration. */
+  lastGoal: { team: Team; by: number } | null = null;
+  /** Per-player seconds left of a cut, and until the next one. */
+  private readonly cutT: number[] = [];
+  private readonly cutCd: number[] = [];
+  /** Computer players' legs, 1 = fresh: sprinting tires them, easing off brings them back (see tire). */
+  readonly legs: number[] = [];
+  /** Metres run with the ball at the feet: gives the dribble its touches. */
+  private stride = 0;
   /** How long the goalkeeper has been holding the ball. */
   keeperHold = 0;
   private kickoffWhistle = false;
@@ -174,12 +213,22 @@ export class MatchSim {
         this.noPickup.push(0);
         this.aiTimer.push(0);
         this.brain.push(newBrain());
+        this.legs.push(1);
+        this.cutT.push(0);
+        this.cutCd.push(0);
       }
     }
-    // The computer plays balanced or direct; possession is for seeing out a lead (see adaptTactics).
-    const pick = (k: number): Tactic => ((cfg.seed + k) % 2 ? 'direct' : 'balanced');
-    this.baseTactic = [pick(0), pick(1)];
-    this.tactic = [pick(0), pick(1)];
+    // The computer picks its own plans; possession is for seeing out a lead (see adaptTactics).
+    const pick = (k: number): TeamTactics => {
+      const n = (cfg.seed >>> 0) + k;
+      return {
+        style: n % 2 ? 'direct' : 'balanced',
+        attack: ATTACK_IDS[1 + (Math.floor(n / 2) % (ATTACK_IDS.length - 1))],
+        defence: cfg.difficulty === 0 ? 'standard' : DEFENCE_IDS[Math.floor(n / 6) % DEFENCE_IDS.length],
+      };
+    };
+    this.baseTactics = [pick(0), pick(1)];
+    this.tactics = [pick(0), pick(1)];
     this.setupKickoff(0);
   }
 
@@ -199,23 +248,31 @@ export class MatchSim {
       lockSwitch: 0,
       wasChasing: false,
     });
+    // Their team plays what they pick, not what the computer had in mind.
+    if (!this.tacticsPicked[team]) this.tactics[team] = { ...DEFAULT_TACTICS };
     this.assignControl(true);
   }
 
-  /** A player picks their team's attacking tactic (any time, also mid-match). */
-  setTactic(team: Team, t: Tactic): void {
-    this.tactic[team] = t;
-    this.tacticPicked[team] = true;
+  /** A player picks what their team plays: all of it, or one layer (any time, also mid-match). */
+  setTactics(team: Team, t: Partial<TeamTactics>): void {
+    this.tactics[team] = { ...this.tactics[team], ...t };
+    this.tacticsPicked[team] = true;
     // Re-plan at once, so the change shows straight away.
     this.plans[team].tick = -1e6;
   }
 
-  /** A team nobody picked a tactic for chases the game when behind late on, and keeps the ball when ahead. */
+  /** A team nobody picked tactics for chases the game when behind late on, and shuts up shop when ahead. */
   private adaptTactics(): void {
     for (const team of [0, 1] as Team[]) {
-      if (this.tacticPicked[team] || this.teamHasHuman(team)) continue;
+      if (this.tacticsPicked[team] || this.teamHasHuman(team)) continue;
       const lead = this.score[team] - this.score[1 - team];
-      this.tactic[team] = lead < 0 && this.clock < 80 ? 'direct' : lead > 0 && this.clock < 60 ? 'possession' : this.baseTactic[team];
+      const base = this.baseTactics[team];
+      this.tactics[team] =
+        lead < 0 && this.clock < 80
+          ? { ...base, style: 'direct', defence: 'press' }
+          : lead > 0 && this.clock < 60
+            ? { ...base, style: 'possession', defence: 'block' }
+            : { ...base };
     }
   }
 
@@ -258,6 +315,11 @@ export class MatchSim {
     this.duel = null;
     this.keeperHold = 0;
     this.kickoffWhistle = false;
+    this.lastPasser = -1;
+    this.lastGoal = null;
+    this.legs.fill(1);
+    this.cutT.fill(0);
+    this.cutCd.fill(0);
     this.plans[0] = newPlan();
     this.plans[1] = newPlan();
     for (let i = 0; i < this.brain.length; i++) this.brain[i] = newBrain();
@@ -405,41 +467,11 @@ export class MatchSim {
   }
 
   /**
-   * Who a pass goes to: the nearest teammate in the stick direction (no direction = nearest of all).
-   * A long ball (`range` metres) goes to the teammate in that direction whose distance best matches it.
-   */
-  passTargetFor(i: number, dx: number, dy: number, range = 0): number {
-    const p = this.players[i];
-    const mates: number[] = [];
-    for (let j = p.team * PLAYERS_PER_TEAM + 1; j < (p.team + 1) * PLAYERS_PER_TEAM; j++) if (j !== i) mates.push(j);
-    const dist = (j: number) => Math.hypot(this.players[j].x - p.x, this.players[j].y - p.y);
-    let mag = Math.hypot(dx, dy);
-    if (mag < 0.2) {
-      if (!range) return mates.reduce((a, b) => (dist(a) < dist(b) ? a : b));
-      // A long ball with the stick centred goes the way the player is facing.
-      dx = p.fx;
-      dy = p.fy;
-      mag = Math.hypot(dx, dy) || 1;
-    }
-    const ux = dx / mag;
-    const uy = dy / mag;
-    const cos = (j: number) => ((this.players[j].x - p.x) * ux + (this.players[j].y - p.y) * uy) / (dist(j) || 1);
-    // Lower is better. Slightly off-line teammates count as a bit farther away.
-    const score = (j: number) => (range ? Math.abs(dist(j) - range) + 12 * (1 - cos(j)) : dist(j) * (1 + 2 * (1 - cos(j))));
-    // Within 60 degrees of the stick, else anyone on that side, else whoever is most that way.
-    for (const minCos of [0.5, 0]) {
-      const ok = mates.filter((j) => cos(j) > minCos);
-      if (ok.length) return ok.reduce((a, b) => (score(a) <= score(b) ? a : b));
-    }
-    return mates.reduce((a, b) => (cos(a) >= cos(b) ? a : b));
-  }
-
-  /**
    * Passes to a teammate (see passTargetFor): a ground pass at PASS_SPEED, or a lofted long ball to the far one.
    * Either way the ball keeps going for the receiver once it is on the ground: only an opponent can cut it out.
    */
   pass(i: number, dx: number, dy: number, forceTarget = -1, lofted = false): void {
-    const target = forceTarget >= 0 ? forceTarget : this.passTargetFor(i, dx, dy, lofted ? LONG_BALL_RANGE : 0);
+    const target = forceTarget >= 0 ? forceTarget : passTargetFor(this.players, i, dx, dy, lofted);
     const q = this.players[target];
     const b = this.ball;
     // Speed and flight time for a given distance.
@@ -457,8 +489,35 @@ export class MatchSim {
     const ad = Math.hypot(aimX - b.x, aimY - b.y) || 1;
     const { speed, vz } = plan(ad);
     this.passRun = { x: q.vx, y: q.vy };
+    this.passRunKind = this.brain[target].run > 0 ? this.brain[target].kind : null;
+    this.passTick = this.tick;
+    this.lastPasser = i;
+    this.volley = this.rng.chance(0.6);
     this.kick(i, ((aimX - b.x) / ad) * speed, ((aimY - b.y) / ad) * speed, target, vz);
     this.emit({ type: 'pass', from: i, to: target });
+    onPass(this, i, target);
+  }
+
+  /** Drags the ball away in a new direction, clear of a tackle for a moment. False if it is too soon to do it again. */
+  cut(i: number, dx: number, dy: number): boolean {
+    if (this.ball.owner !== i || this.cutCd[i] > 0) return false;
+    const p = this.players[i];
+    const l = Math.hypot(dx, dy) || 1;
+    p.fx = dx / l;
+    p.fy = dy / l;
+    p.vx = p.fx * CUT_SPEED;
+    p.vy = p.fy * CUT_SPEED;
+    p.sprinting = false;
+    p.protect = Math.max(p.protect, CUT_GUARD);
+    this.cutT[i] = CUT_TIME;
+    this.cutCd[i] = CUT_COOLDOWN;
+    this.call(i, 'cut');
+    return true;
+  }
+
+  /** Something worth shouting about, shown over the player. */
+  private call(by: number, kind: CallKind): void {
+    this.emit({ type: 'call', by, kind });
   }
 
   /** Seconds for a ball at `speed` to meet player j if they keep running as they are. */
@@ -491,11 +550,55 @@ export class MatchSim {
     };
   }
 
+  /**
+   * The defender a shot at this side of the goal would hit, or -1: one standing in its path, close in front.
+   * Nobody gets in the way of a fireball, or of a shot from the six-yard box.
+   */
+  blocker(i: number, col: -1 | 0 | 1, power = 0.7): number {
+    const p = this.players[i];
+    if (power >= FIREBALL || shotArea(p.team, p.x, p.y) === 'impossible') return -1;
+    const b = this.ball;
+    const dx = col * (GOAL_HALF - 0.55) - b.x;
+    const dy = attackGoalY(p.team) - b.y;
+    const d = Math.hypot(dx, dy) || 1;
+    let hit = -1;
+    let first: number = BLOCK_FAR;
+    this.players.forEach((e, j) => {
+      if (e.team === p.team || e.role === 0 || e.stun > 0) return;
+      const along = ((e.x - b.x) * dx + (e.y - b.y) * dy) / d;
+      if (along < BLOCK_NEAR || along > first) return;
+      if (Math.abs((e.x - b.x) * dy - (e.y - b.y) * dx) / d < BLOCK_WIDTH) [first, hit] = [along, j];
+    });
+    return hit;
+  }
+
+  /** The shot hits a defender and spins loose. */
+  private blockShot(i: number, by: number): void {
+    const b = this.ball;
+    const q = this.players[by];
+    const p = this.players[i];
+    // Off his shins: back out and to one side.
+    const side = this.rng.chance(0.5) ? 1 : -1;
+    const out = p.team === 0 ? -1 : 1;
+    b.x = q.x;
+    b.y = q.y + out * (PLAYER_R + 0.3);
+    this.kick(i, side * (4 + this.rng.next() * 5), out * (3 + this.rng.next() * 4));
+    b.lastTouch = by;
+    this.noPickup[i] = 0.45;
+    this.noPickup[by] = 0.45;
+    this.call(by, 'block');
+  }
+
   /** Starts a shot. Returns false if the player is too far (own half). */
   shoot(i: number, col: -1 | 0 | 1, high: boolean, power = 0.7): boolean {
     const p = this.players[i];
     const area = shotArea(p.team, p.x, p.y);
     if (area === 'own') return false;
+    const blocked = this.blocker(i, col, power);
+    if (blocked >= 0) {
+      this.blockShot(i, blocked);
+      return true;
+    }
     const zone: Zone = { col, row: high ? 1 : 0 };
     const tx = col * (GOAL_HALF - 0.55) + (this.rng.next() - 0.5) * 0.4;
     const ty = attackGoalY(p.team);
@@ -575,7 +678,7 @@ export class MatchSim {
         break;
       case 'goal':
         this.movePlayers(new Map(), true);
-        if (this.stateT > 2.4) {
+        if (this.stateT > CELEBRATE) {
           if (this.clock <= 0) this.state = 'ended';
           else this.setupKickoff(this.kickoffTeam);
         }
@@ -695,17 +798,27 @@ export class MatchSim {
   }
 
   private movePlayers(inputs: ReadonlyMap<number, Input>, formationOnly: boolean): void {
-    const speedMult = [0.9, 1, 1.07][this.cfg.difficulty] ?? 1;
+    const speedMult = [0.92, 1.01, 1.1][this.cfg.difficulty] ?? 1;
     // Phase 1: everyone decides from the same snapshot of the world.
-    const want: { vx: number; vy: number }[] = new Array(this.players.length);
+    const want: AiMove[] = new Array(this.players.length);
     for (const i of this.order()) {
       const p = this.players[i];
       p.tackleCd = Math.max(0, p.tackleCd - DT);
       p.protect = Math.max(0, p.protect - DT);
       this.noPickup[i] = Math.max(0, this.noPickup[i] - DT);
+      this.cutCd[i] = Math.max(0, this.cutCd[i] - DT);
       let dvx = 0;
       let dvy = 0;
-      if (p.stun > 0) {
+      let burst = false;
+      let look: AiMove['look'];
+      if (this.cutT[i] > 0) {
+        // Mid-cut: committed to it for a moment.
+        this.cutT[i] -= DT;
+        if (this.ball.owner !== i) this.cutT[i] = 0;
+        dvx = p.fx * CUT_SPEED;
+        dvy = p.fy * CUT_SPEED;
+        burst = true;
+      } else if (p.stun > 0) {
         // Just lost the ball: no control for a moment, so the winner gets away.
         p.stun = Math.max(0, p.stun - DT);
         p.sprinting = false;
@@ -745,6 +858,10 @@ export class MatchSim {
             dvx = ((r.x - p.x) / d) * s;
             dvy = ((r.y - p.y) / d) * s;
           }
+        } else if (this.reverses(i, inp, mag) && this.cut(i, inp.mx, inp.my)) {
+          dvx = p.vx;
+          dvy = p.vy;
+          burst = true;
         } else if (mag >= SPRINT_AT) {
           // Sprint: steer with the stick held at the edge, turning wider than at a walk.
           const sx = inp.mx / mag;
@@ -754,14 +871,7 @@ export class MatchSim {
             p.fx = sx;
             p.fy = sy;
           } else {
-            const da = Math.atan2(p.fx * sy - p.fy * sx, p.fx * sx + p.fy * sy);
-            const rate = (this.ball.owner === i ? SPRINT_TURN_BALL : SPRINT_TURN) * DT;
-            const turn = Math.max(-rate, Math.min(rate, da));
-            const c = Math.cos(turn);
-            const s = Math.sin(turn);
-            const fx = p.fx * c - p.fy * s;
-            p.fy = p.fx * s + p.fy * c;
-            p.fx = fx;
+            this.turnTo(p, sx, sy, (this.ball.owner === i ? SPRINT_TURN_BALL : SPRINT_TURN) * DT);
           }
           dvx = p.fx * SPRINT * carry;
           dvy = p.fy * SPRINT * carry;
@@ -774,25 +884,46 @@ export class MatchSim {
       } else {
         const t = aiThink(this, i, formationOnly);
         // Difficulty only changes the computer's team.
-        const mult = this.teamHasHuman(p.team) ? 1 : speedMult;
+        const mult = (this.teamHasHuman(p.team) ? 1 : speedMult) * this.tire(i);
         dvx = t.vx * mult;
         dvy = t.vy * mult;
+        burst = t.burst === true;
+        look = t.look;
         p.sprinting = Math.hypot(dvx, dvy) > WALK + 0.5;
       }
-      want[i] = { vx: dvx, vy: dvy };
+      want[i] = { vx: dvx, vy: dvy, burst, look };
     }
     // Phase 2: move.
     for (let i = 0; i < this.players.length; i++) {
       const p = this.players[i];
-      const { vx: dvx, vy: dvy } = want[i];
-      const k = Math.min(1, 10 * DT);
-      p.vx += (dvx - p.vx) * k;
-      p.vy += (dvy - p.vy) * k;
+      const { vx: dvx, vy: dvy, burst, look } = want[i];
+      let ax = (dvx - p.vx) * (burst ? 1 : Math.min(1, 10 * DT));
+      let ay = (dvy - p.vy) * (burst ? 1 : Math.min(1, 10 * DT));
+      if (p.human < 0 && !burst && p.role !== 0) {
+        // Computer players have weight: they need a few strides to change direction at speed.
+        const most = AI_ACCEL[this.teamHasHuman(p.team) ? 1 : this.cfg.difficulty] * DT;
+        const a = Math.hypot(ax, ay);
+        if (a > most) {
+          ax *= most / a;
+          ay *= most / a;
+        }
+      }
+      p.vx += ax;
+      p.vy += ay;
       p.x += p.vx * DT;
       p.y += p.vy * DT;
       const sp = Math.hypot(p.vx, p.vy);
       // A player who just lost the ball keeps facing the one who took it.
-      if (sp > 0.4 && p.stun <= 0 && !(p.human >= 0 && p.sprinting)) {
+      if (p.human < 0 && p.stun <= 0) {
+        // Computer players watch the ball unless they are running flat out, and turn like people do.
+        let tx = p.vx;
+        let ty = p.vy;
+        if (look && sp < 7.6 && this.ball.owner !== i) {
+          tx = look.x - p.x;
+          ty = look.y - p.y;
+        }
+        if (Math.hypot(tx, ty) > 0.4) this.turnTo(p, tx, ty, AI_TURN * DT);
+      } else if (sp > 0.4 && p.stun <= 0 && !(p.human >= 0 && p.sprinting)) {
         p.fx = p.vx / sp;
         p.fy = p.vy / sp;
       }
@@ -821,13 +952,51 @@ export class MatchSim {
     }
   }
 
+  /** Wears out or rests a computer player, and returns how much of his speed he has left. */
+  private tire(i: number): number {
+    const p = this.players[i];
+    if (p.role === 0) return 1;
+    const hard = Math.hypot(p.vx, p.vy) > 8;
+    this.legs[i] = Math.max(0, Math.min(1, this.legs[i] + (hard ? -DT / TIRE : DT / REST)));
+    // Fine for a few runs in a row; then he is a yard short until he has caught his breath.
+    return this.legs[i] > 0.5 ? 1 : 0.8 + 0.4 * this.legs[i];
+  }
+
+  /** Turns a player towards a direction, by at most `rate` radians. */
+  private turnTo(p: Player, x: number, y: number, rate: number): void {
+    const da = Math.atan2(p.fx * y - p.fy * x, p.fx * x + p.fy * y);
+    const turn = Math.max(-rate, Math.min(rate, da));
+    const c = Math.cos(turn);
+    const s = Math.sin(turn);
+    const fx = p.fx * c - p.fy * s;
+    p.fy = p.fx * s + p.fy * c;
+    p.fx = fx;
+  }
+
+  /** Whether a human on the ball has just flicked the stick back against their own run (a cut). */
+  private reverses(i: number, inp: Input, mag: number): boolean {
+    const p = this.players[i];
+    if (this.ball.owner !== i || mag < 0.5 || this.cutCd[i] > 0) return false;
+    const sp = Math.hypot(p.vx, p.vy);
+    return sp > 5 && (inp.mx * p.vx + inp.my * p.vy) / (mag * sp) < -0.3;
+  }
+
   private stickBall(): void {
     const b = this.ball;
     if (b.owner < 0) return;
     const p = this.players[b.owner];
     // At the carrier's feet, but never through a wall (a player in the corner facing out).
-    b.x = Math.max(-HALF_W + 0.25, Math.min(HALF_W - 0.25, p.x + p.fx * (PLAYER_R + 0.3)));
-    b.y = Math.max(-HALF_L + 0.25, Math.min(HALF_L - 0.25, p.y + p.fy * (PLAYER_R + 0.3)));
+    // On the run it is knocked on and caught up with, stride by stride; on a turn it swings round the feet.
+    const sp = Math.hypot(p.vx, p.vy);
+    this.stride += sp * DT;
+    const touch = sp > 3 ? (0.5 - 0.5 * Math.cos(this.stride * 1.9)) * 0.032 * sp : 0;
+    const reach = PLAYER_R + 0.28 + touch;
+    const tx = Math.max(-HALF_W + 0.25, Math.min(HALF_W - 0.25, p.x + p.fx * reach));
+    const ty = Math.max(-HALF_L + 0.25, Math.min(HALF_L - 0.25, p.y + p.fy * reach));
+    const far = Math.hypot(tx - b.x, ty - b.y);
+    const k = far > 3 ? 1 : 0.4;
+    b.x += p.vx * DT + (tx - p.vx * DT - b.x) * k;
+    b.y += p.vy * DT + (ty - p.vy * DT - b.y) * k;
     b.vx = p.vx;
     b.vy = p.vy;
     b.z = 0;
@@ -921,7 +1090,7 @@ export class MatchSim {
       if (this.teamOf(i) === passTeam && i !== b.passTarget) continue;
       const p = this.players[i];
       const d = Math.hypot(p.x - b.x, p.y - b.y);
-      const reach = p.role === 0 ? PICKUP + 0.4 : PICKUP;
+      const reach = p.role === 0 ? PICKUP + 0.4 : passTeam >= 0 && this.teamOf(i) !== passTeam ? CUT_OUT : PICKUP;
       if (d < reach && d < bestD + (p.role === 0 ? 0.4 : 0)) {
         bestD = d;
         best = i;
@@ -929,19 +1098,38 @@ export class MatchSim {
     }
     if (best >= 0) {
       const passer = b.lastTouch;
-      if (passer >= 0 && this.teamOf(passer) !== this.teamOf(best)) this.emit({ type: 'steal', by: best });
+      const mine = this.teamOf(best);
+      if (passer >= 0 && this.teamOf(passer) !== mine) {
+        this.emit({ type: 'steal', by: best });
+        if (b.passTarget >= 0 && this.players[best].role !== 0) this.call(best, this.wonBack(mine) ? 'winback' : 'intercept');
+      } else if (b.passTarget === best && this.passRunKind && this.passRunKind !== 'drop') {
+        // The run paid off.
+        this.call(best, this.passRunKind === 'onetwo' ? 'onetwo' : this.passRunKind === 'overlap' ? 'overlap' : 'through');
+        this.brain[best].run = 0;
+      }
+      this.passRunKind = null;
       b.owner = best;
       b.passTarget = -1;
       b.lastTouch = best;
       this.players[best].protect = STEAL_GUARD;
       // Whoever has the ball can always run with it.
       this.players[best].stun = 0;
-      // The computer takes a touch to control it before choosing (unless someone is right on him, see ai.ts).
-      this.aiTimer[best] = FIRST_TOUCH;
+      // The computer takes a touch to control it before choosing: a longer one with a man right on him.
+      this.aiTimer[best] = this.crowded(best, 2.2) ? FIRST_TOUCH * 1.8 : FIRST_TOUCH;
       if (this.players[best].role === 0) this.keeperHold = 0;
       this.stickBall();
       this.assignControl(true);
     }
+  }
+
+  private inDuel(): boolean {
+    return this.state === 'duel';
+  }
+
+  /** Whether an opponent is within `r` metres of a player. */
+  private crowded(i: number, r: number): boolean {
+    const p = this.players[i];
+    return this.players.some((e) => e.team !== p.team && e.stun <= 0 && Math.hypot(e.x - p.x, e.y - p.y) < r);
   }
 
   /** A receiver who already let go of SHOOT hits the pass first time as it reaches them. Returns true if shot. */
@@ -950,8 +1138,15 @@ export class MatchSim {
     if (b.passTarget < 0) return false;
     const q = this.players[b.passTarget];
     const h = q.human >= 0 ? this.humans.get(q.human) : undefined;
-    if (!h || !h.strike || h.controlled !== b.passTarget) return false;
     if (Math.hypot(q.x - b.x, q.y - b.y) > STRIKE_REACH) return false;
+    if (q.human < 0 && this.volley && ['danger', 'impossible'].includes(shotArea(q.team, q.x, q.y)) && !this.crowded(b.passTarget, 1.9)) {
+      // A computer striker meets it in front of goal, if he has the room to swing at it.
+      const by = b.passTarget;
+      this.shoot(by, this.rng.int(-1, 1) as -1 | 0 | 1, this.rng.chance(0.5), 0.65 + this.rng.next() * 0.3);
+      if (this.inDuel()) this.call(by, 'volley');
+      return true;
+    }
+    if (!h || !h.strike || h.controlled !== b.passTarget) return false;
     const s = h.strike;
     h.strike = null;
     // Too far out to shoot: they just take the ball as usual.
@@ -959,7 +1154,14 @@ export class MatchSim {
       this.emit({ type: 'bounce' });
       return false;
     }
+    if (this.inDuel()) this.call(this.duel!.shooter, 'volley');
     return true;
+  }
+
+  /** Whether a pressing team is winning the ball straight back after losing it. */
+  private wonBack(team: Team): boolean {
+    const plan = this.plans[team];
+    return this.tactics[team].defence === 'press' && plan.won && (this.tick - plan.turn) * DT < 4;
   }
 
   private tackles(): void {
@@ -996,6 +1198,7 @@ export class MatchSim {
         p.fy = (p.y - owner.y) / d;
         owner.sprinting = false;
         this.emit({ type: 'steal', by: i });
+        this.call(i, this.wonBack(p.team) ? 'winback' : 'tackle');
         this.stickBall();
         this.assignControl(true);
         return;
@@ -1103,9 +1306,9 @@ export class MatchSim {
 
   /** Computer keeper guesses; harder difficulty reads shots better. */
   private aiDive(d: Duel): Zone {
-    const base = d.area === 'long' ? 0.55 : d.area === 'danger' ? 0.5 : 0.3;
+    const base = d.area === 'long' ? 0.66 : d.area === 'danger' ? 0.5 : 0.3;
     // Harder shots are harder to read.
-    const pCol = base + (this.cfg.difficulty - 1) * 0.08 - (d.power - 0.6) * 0.3;
+    const pCol = base + (this.cfg.difficulty - 1) * 0.1 - (d.power - 0.6) * 0.3;
     const col = this.rng.chance(pCol)
       ? d.zone.col
       : (([-1, 0, 1] as const).filter((c) => c !== d.zone.col)[this.rng.int(0, 1)] as -1 | 0 | 1);
@@ -1122,6 +1325,8 @@ export class MatchSim {
     this.ball.vx = this.ball.vy = this.ball.vz = 0;
     this.ball.flying = false;
     this.kickoffTeam = (1 - team) as Team;
+    // An own goal is still celebrated by the team that gets it: their striker takes the credit.
+    this.lastGoal = { team, by: by >= 0 && this.teamOf(by) === team ? by : team * PLAYERS_PER_TEAM + 5 };
     this.emit({ type: 'goal', team, by });
   }
 }

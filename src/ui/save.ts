@@ -16,16 +16,29 @@ export interface SaveData {
   muted: boolean;
   daily: DailyResult | null;
   playerName: string;
-  /** Attacking tactic last picked in a match (see match/tactics.ts). */
-  tactic: string;
+  /** What the player's team plays: style, attack and defence (see match/tactics.ts). */
+  tactics: { style: string; attack: string; defence: string };
 }
 
-const fresh = (): SaveData => ({ bestWins: 0, titles: 0, runs: 0, muted: false, daily: null, playerName: '', tactic: 'balanced' });
+const fresh = (): SaveData => ({
+  bestWins: 0,
+  titles: 0,
+  runs: 0,
+  muted: false,
+  daily: null,
+  playerName: '',
+  tactics: { style: 'balanced', attack: 'standard', defence: 'standard' },
+});
 
 export function load(): SaveData {
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? { ...fresh(), ...(JSON.parse(raw) as Partial<SaveData>) } : fresh();
+    if (!raw) return fresh();
+    const { tactic, ...old } = JSON.parse(raw) as Partial<SaveData> & { tactic?: string };
+    const d = { ...fresh(), ...old };
+    // Saves from before attack and defence plans held the style on its own.
+    if (tactic && !old.tactics) d.tactics.style = tactic;
+    return d;
   } catch {
     return fresh();
   }

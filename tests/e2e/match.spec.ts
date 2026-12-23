@@ -6,7 +6,7 @@ interface MatchHook {
     clock: number;
     score: number[];
     players: { x: number; y: number; human: number; team: number }[];
-    tactics: string[];
+    tactics: { style: string; attack: string; defence: string }[];
   } | null;
 }
 // Landscape phones. Software-rendered CI browsers are slow at high resolutions, so 1x pixels.
@@ -19,6 +19,29 @@ async function openMatchMenu(page: Page) {
   await page.click('#play-match');
   await expect(page.locator('#play-cpu')).toBeVisible();
 }
+
+test('tactics: three layers are set up before kick-off and remembered', async ({ page }) => {
+  await openMatchMenu(page);
+  await page.click('#edit-tactics');
+  await page.click('#tactic-possession');
+  await page.click('#attack-wings');
+  await page.click('#defence-block');
+  await expect(page.locator('.tactic.on')).toHaveCount(3);
+  // Tapping a plan again switches it off.
+  await page.click('#defence-block');
+  await expect(page.locator('.tactic.on')).toHaveCount(2);
+  await page.click('#defence-man');
+  const name = await page.locator('.identity').textContent();
+  await page.click('#resume');
+  await expect(page.locator('.pause-menu')).toHaveCount(0);
+  await expect(page.locator('#edit-tactics b')).toHaveText(name!);
+
+  await page.reload();
+  await page.click('#play-match');
+  await page.click('#play-cpu');
+  await expect.poll(async () => (await view(page))?.tactics[0]).toEqual({ style: 'possession', attack: 'wings', defence: 'man' });
+  await expect(page.locator('#plan-pill')).toHaveText(name!);
+});
 
 test('vs computer: kick off, move, pass, clock runs', async ({ page }) => {
   await openMatchMenu(page);
@@ -53,12 +76,15 @@ test('vs computer: kick off, move, pass, clock runs', async ({ page }) => {
   await page.waitForTimeout(500);
   expect((await view(page))!.clock).toBe(frozen);
   await page.click('#tactic-direct');
+  await page.click('#attack-onetwo');
+  await page.click('#defence-press');
   await expect(page.locator('#tactic-direct')).toHaveClass(/on/);
   await page.screenshot({ path: 'test-results/match-pause.png' });
   await page.click('#resume');
   await expect(page.locator('.pause-menu')).toHaveCount(0);
-  await expect.poll(async () => (await view(page))!.tactics[0]).toBe('direct');
-  await expect.poll(async () => (await view(page))!.clock).toBeLessThan(frozen);
+  await expect.poll(async () => (await view(page))!.tactics[0]).toEqual({ style: 'direct', attack: 'onetwo', defence: 'press' });
+  // (A goal just before the pause means a celebration and a kickoff first, with the clock stopped.)
+  await expect.poll(async () => (await view(page))!.clock, { timeout: 25_000 }).toBeLessThan(frozen);
 
   // Quit from the menu.
   await page.keyboard.press('Escape');
@@ -85,10 +111,26 @@ test('Wi-Fi: one phone hosts, another joins, both play the same match', async ({
   await expect(joinPage.locator('.lobby-player')).toHaveCount(2);
   await expect(hostPage.locator('.lobby-player')).toHaveCount(2);
   await expect(hostPage.locator('.team-col').nth(1)).toContainText('Sam');
+  // Both set their team up in the lobby.
+  await hostPage.click('#edit-tactics');
+  await hostPage.click('#attack-onetwo');
+  await hostPage.click('#defence-press');
+  await hostPage.click('#resume');
+  await joinPage.click('#edit-tactics');
+  await joinPage.click('#attack-wings');
+  await joinPage.click('#defence-block');
+  await joinPage.click('#resume');
   await hostPage.screenshot({ path: 'test-results/lobby-host.png' });
+  await joinPage.screenshot({ path: 'test-results/lobby-joiner.png' });
 
   await hostPage.click('#start-match');
   await expect(joinPage.locator('.mboard')).toBeVisible({ timeout: 5000 });
+  const setUp = [
+    { style: 'balanced', attack: 'onetwo', defence: 'press' },
+    { style: 'balanced', attack: 'wings', defence: 'block' },
+  ];
+  await expect.poll(async () => (await view(hostPage))?.tactics).toEqual(setUp);
+  await expect.poll(async () => (await view(joinPage))?.tactics).toEqual(setUp);
   // The host's team kicks off: tap PASS.
   await expect
     .poll(
@@ -135,8 +177,10 @@ test('Wi-Fi: one phone hosts, another joins, both play the same match', async ({
   await joinPage.click('#pause');
   await expect(joinPage.locator('.pause-head h3')).toHaveText('TACTICS');
   await joinPage.click('#tactic-possession');
-  await expect.poll(async () => (await view(hostPage))!.tactics[1]).toBe('possession');
-  await expect.poll(async () => (await view(joinPage))!.tactics[1]).toBe('possession');
+  await joinPage.click('#attack-fluid');
+  const want = { style: 'possession', attack: 'fluid', defence: 'block' };
+  await expect.poll(async () => (await view(hostPage))!.tactics[1]).toEqual(want);
+  await expect.poll(async () => (await view(joinPage))!.tactics[1]).toEqual(want);
   await joinPage.click('#resume');
 
   // Host quits: the joiner is told.

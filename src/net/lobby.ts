@@ -2,6 +2,8 @@
 
 import { KITS } from '../match/matchMode';
 import { playSession } from '../match/matchMenu';
+import { parseTactics, type TeamTactics } from '../match/tactics';
+import { closeTactics, tacticsButton } from '../match/tacticsButton';
 import type { Team } from '../match/types';
 import type { Stage } from '../render/app';
 import { sfx } from '../ui/audio';
@@ -11,7 +13,7 @@ import { LanClient } from './client';
 import { devRelayBackend } from './devRelay';
 import { LanHost } from './host';
 import { isNativeApp, nativeLanBackend } from './nativeLan';
-import type { LobbyPlayer } from './protocol';
+import { captainOf, type LobbyPlayer } from './protocol';
 import type { GameInfo, NetBackend } from './transport';
 
 async function backend(): Promise<NetBackend | null> {
@@ -98,6 +100,7 @@ export async function hostLobby(stage: Stage, back: () => void): Promise<void> {
     }
     let duration = 180;
     const leave = () => {
+      closeTactics();
       host.close();
       back();
     };
@@ -141,6 +144,7 @@ export async function hostLobby(stage: Stage, back: () => void): Promise<void> {
                 'div',
                 { class: 'col' },
                 h('div', { class: 'chips' }, ...chips),
+                lobbyTactics(host.players, 0, (t) => host.setTactics(t)),
                 h(
                   'button',
                   { class: 'btn big', id: 'start-match', onclick: () => startMatch() },
@@ -159,9 +163,19 @@ export async function hostLobby(stage: Stage, back: () => void): Promise<void> {
       // Leaving the match ends the hosted game (rematches happen from the full-time screen).
       playSession(stage, host, back);
     };
+    host.setTactics(parseTactics(save.tactics));
     host.onLobby = () => render();
     render();
   }, back);
+}
+
+/** The tactics button for whoever sets them for my team; the others are told who does. */
+function lobbyTactics(players: LobbyPlayer[], mySlot: number, onPick: (t: TeamTactics) => void): HTMLElement | null {
+  const me = players.find((p) => p.slot === mySlot);
+  if (!me) return null;
+  const first = captainOf(players, me.team)!;
+  if (first.slot === mySlot) return tacticsButton(me.team, onPick);
+  return h('p', { class: 'muted small' }, `${first.name} sets your team's tactics. Anyone can change them in the match.`);
 }
 
 export async function joinLobby(stage: Stage, back: () => void): Promise<void> {
@@ -212,6 +226,7 @@ export async function joinLobby(stage: Stage, back: () => void): Promise<void> {
       stopFinding();
       const client = new LanClient(be.client(), name);
       const leaveLobby = () => {
+        closeTactics();
         client.close();
         back();
       };
@@ -243,6 +258,7 @@ export async function joinLobby(stage: Stage, back: () => void): Promise<void> {
                     { class: 'btn big ghost', id: 'switch-team', onclick: () => client.setTeam(client.myTeam === 0 ? 1 : 0) },
                     'Switch team',
                   ),
+                  lobbyTactics(client.players, client.mySlot, (t) => client.setTactics(t)),
                 ),
                 h('p', { class: 'muted waiting' }, 'Waiting for the host to start…'),
               ),
@@ -254,12 +270,14 @@ export async function joinLobby(stage: Stage, back: () => void): Promise<void> {
       client.onStart = () => playSession(stage, client, back);
       client.onBye = (reason) => {
         if (!client.started) {
+          closeTactics();
           void banner('Left the game', 'neutral', reason, 2000);
           back();
         }
       };
       try {
         await client.join(game);
+        client.setTactics(parseTactics(save.tactics));
         render();
       } catch (e) {
         void banner('Could not join', 'bad', String((e as Error).message ?? e), 2000);

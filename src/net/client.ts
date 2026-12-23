@@ -2,7 +2,7 @@
 // past, blending between the two snapshots around that moment for smooth movement.
 
 import type { Session } from '../match/session';
-import type { Tactic } from '../match/tactics';
+import type { TeamTactics } from '../match/tactics';
 import { type Input, type MatchEvent, type Team } from '../match/types';
 import { decodeSnapshot, interpolate, type ViewState } from '../match/view';
 import {
@@ -18,7 +18,7 @@ import {
   msgType,
   PROTOCOL_VERSION,
   type StartMsg,
-  type TacticMsg,
+  type TacticsMsg,
   type WelcomeMsg,
 } from './protocol';
 import type { ClientTransport, GameInfo } from './transport';
@@ -74,8 +74,8 @@ export class LanClient implements Session {
     this.transport.send(encodeJson(Msg.Team, { team }));
   }
 
-  setTactic(t: Tactic): void {
-    this.transport.send(encodeJson(Msg.Tactic, { tactic: t } satisfies TacticMsg));
+  setTactics(t: TeamTactics): void {
+    this.transport.send(encodeJson(Msg.Tactics, { ...t } satisfies TacticsMsg));
   }
 
   private onData(d: Uint8Array): void {

@@ -2,7 +2,7 @@
 // network) and returns what to draw. Local play and Wi-Fi play share the same screen.
 
 import { MatchSim } from './sim';
-import type { Tactic } from './tactics';
+import { DEFAULT_TACTICS, type TeamTactics } from './tactics';
 import { DT, type Input, type MatchEvent, type Team } from './types';
 import { type ViewState, viewFromSim } from './view';
 
@@ -21,8 +21,8 @@ export interface Session {
   /** Whether the match can stop for the pause menu (only against the computer: on Wi-Fi it goes on). */
   readonly canPause: boolean;
   paused: boolean;
-  /** Picks my team's attacking tactic (the view shows what each team is playing). */
-  setTactic(t: Tactic): void;
+  /** Picks what my team plays (the view shows what each team is playing). */
+  setTactics(t: TeamTactics): void;
 }
 
 /** Most ticks run in one frame (0.25 s): more than a 5 fps frame needs (see Stage). */
@@ -71,12 +71,12 @@ export class LocalSession implements Session {
   constructor(
     difficulty: number,
     duration = 180,
-    public tactic: Tactic = 'balanced',
+    public tactics: TeamTactics = DEFAULT_TACTICS,
   ) {
     this.runner = new SimRunner(() => {
       const sim = new MatchSim({ duration, difficulty, seed: (Math.random() * 2 ** 32) >>> 0 });
       sim.addHuman(0, 0, 'YOU');
-      sim.setTactic(0, this.tactic);
+      sim.setTactics(0, this.tactics);
       return sim;
     });
   }
@@ -85,9 +85,9 @@ export class LocalSession implements Session {
     return this.runner.sim;
   }
 
-  setTactic(t: Tactic): void {
-    this.tactic = t;
-    this.runner.sim.setTactic(this.myTeam, t);
+  setTactics(t: TeamTactics): void {
+    this.tactics = t;
+    this.runner.sim.setTactics(this.myTeam, t);
   }
 
   update(dt: number, input: Input): { view: ViewState; events: MatchEvent[] } {

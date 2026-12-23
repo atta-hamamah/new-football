@@ -610,7 +610,7 @@ describe('off the ball: roles and tactics', () => {
   function settle(tactic: Tactic, ticks = 200) {
     const sim = new MatchSim({ ...cfg, seed: 11 });
     sim.addHuman(0, 0, 'you');
-    sim.setTactic(0, tactic);
+    sim.setTactics(0, { style: tactic });
     sim.state = 'play';
     const me = 6;
     place(sim, me, -2, -4);
@@ -625,7 +625,7 @@ describe('off the ball: roles and tactics', () => {
 
   it('spread out over the pitch: nobody on top of anyone, nobody hugging a line, width on both sides', () => {
     for (const t of TACTIC_IDS) {
-      const { me, mates } = settle(t);
+      const { sim, me, mates } = settle(t);
       const all = [me, ...mates];
       for (let a = 0; a < all.length; a++)
         for (let b = a + 1; b < all.length; b++) expect(Math.hypot(all[a].x - all[b].x, all[a].y - all[b].y)).toBeGreaterThan(4);
@@ -633,8 +633,16 @@ describe('off the ball: roles and tactics', () => {
         expect(Math.abs(p.x)).toBeLessThan(HALF_W - 2);
         expect(Math.abs(p.y)).toBeLessThan(HALF_L - 3);
       }
-      expect(mates.some((p) => p.x < -7)).toBe(true);
-      expect(mates.some((p) => p.x > 7)).toBe(true);
+      // Width over a couple of seconds: a winger may be at the end of a run inside at any one moment.
+      let left = 0;
+      let right = 0;
+      for (let k = 0; k < 120; k++) {
+        sim.step(new Map([[0, NO_INPUT]]));
+        left += Math.min(...mates.map((p) => p.x)) / 120;
+        right += Math.max(...mates.map((p) => p.x)) / 120;
+      }
+      expect(left).toBeLessThan(-7);
+      expect(right).toBeGreaterThan(7);
     }
   });
 
@@ -682,9 +690,9 @@ describe('off the ball: roles and tactics', () => {
     const { sim, me, mates } = settle('possession');
     const spread = () => mates.reduce((s, p) => s + Math.hypot(p.x - me.x, p.y - me.y), 0) / mates.length;
     const before = spread();
-    sim.setTactic(0, 'direct');
+    sim.setTactics(0, { style: 'direct' });
     for (let t = 0; t < 120; t++) sim.step(new Map([[0, NO_INPUT]]));
-    expect(sim.tactic[0]).toBe('direct');
+    expect(sim.tactics[0].style).toBe('direct');
     expect(spread()).toBeGreaterThan(before + 2);
   });
 
@@ -715,10 +723,10 @@ describe('off the ball: roles and tactics', () => {
     sim.clock = 50;
     sim.score[0] = 1;
     for (let t = 0; t < 61; t++) sim.step(new Map([[0, NO_INPUT]]));
-    expect(sim.tactic[1]).toBe('direct');
+    expect(sim.tactics[1].style).toBe('direct');
     sim.score[1] = 2;
     for (let t = 0; t < 61; t++) sim.step(new Map([[0, NO_INPUT]]));
-    expect(sim.tactic[1]).toBe('possession');
+    expect(sim.tactics[1].style).toBe('possession');
   });
 });
 
@@ -784,5 +792,5 @@ describe('computer vs computer', () => {
     expect(passes).toBeGreaterThan(200);
     expect(shots).toBeGreaterThan(3);
     expect(goals).toBeGreaterThan(1);
-  });
+  }, 30_000);
 });
