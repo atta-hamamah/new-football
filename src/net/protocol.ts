@@ -3,7 +3,7 @@
 
 import type { Input, Team } from '../match/types';
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 9;
 
 export const enum Msg {
   Hello = 1,
@@ -76,16 +76,22 @@ export function msgType(data: Uint8Array): Msg {
   return data[0] as Msg;
 }
 
+/** The furthest from the middle, and the highest, a penalty can be aimed (m): fits a byte with centimetres to spare. */
+export const AIM_X = 4.6;
+export const AIM_Y = 3.2;
+
 const clampByte = (v: number) => Math.max(-127, Math.min(127, Math.round(v * 127)));
 
 export function encodeInput(inp: Input): Uint8Array {
-  const out = new Uint8Array(5);
+  const out = new Uint8Array(7);
   const dv = new DataView(out.buffer);
   out[0] = Msg.Input;
   dv.setInt8(1, clampByte(inp.mx));
   dv.setInt8(2, clampByte(inp.my));
-  out[3] = (inp.pass ? 1 : 0) | (inp.shoot ? 2 : 0);
+  out[3] = (inp.pass ? 1 : 0) | (inp.shoot ? 2 : 0) | (inp.long ? 4 : 0) | (inp.through ? 8 : 0) | (inp.fever ? 16 : 0);
   dv.setInt8(4, inp.dive);
+  dv.setInt8(5, clampByte(inp.ax / AIM_X));
+  dv.setInt8(6, clampByte(inp.ay / AIM_Y));
   return out;
 }
 
@@ -99,7 +105,18 @@ export function decodeInput(data: Uint8Array): Input {
     mx /= mag;
     my /= mag;
   }
-  return { mx, my, pass: (data[3] & 1) !== 0, shoot: (data[3] & 2) !== 0, dive: dv.getInt8(4) };
+  return {
+    mx,
+    my,
+    pass: (data[3] & 1) !== 0,
+    shoot: (data[3] & 2) !== 0,
+    long: (data[3] & 4) !== 0,
+    through: (data[3] & 8) !== 0,
+    fever: (data[3] & 16) !== 0,
+    dive: dv.getInt8(4),
+    ax: (dv.getInt8(5) / 127) * AIM_X,
+    ay: (dv.getInt8(6) / 127) * AIM_Y,
+  };
 }
 
 export function encodeSnap(floats: Float32Array): Uint8Array {

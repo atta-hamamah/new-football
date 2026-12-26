@@ -1,7 +1,7 @@
 // Wi-Fi lobby screens: host a game, or find and join one on the same network.
 
-import { KITS } from '../match/matchMode';
-import { playSession } from '../match/matchMenu';
+import { KITS } from '../match/kits';
+import { playSession } from '../match/home';
 import { parseTactics, type TeamTactics } from '../match/tactics';
 import { closeTactics, tacticsButton } from '../match/tacticsButton';
 import type { Team } from '../match/types';
@@ -26,7 +26,7 @@ function noWifiScreen(back: () => void): void {
     h(
       'div',
       { class: 'menu' },
-      h('div', { class: 'map-head' }, h('button', { class: 'icon-btn', onclick: back }, '←'), h('h2', {}, 'WI-FI PLAY'), h('span', {})),
+      h('div', { class: 'head' }, h('button', { class: 'icon-btn', onclick: back }, '←'), h('h2', {}, 'WI-FI PLAY'), h('span', {})),
       h('div', { class: 'end-icon' }, '📶'),
       h(
         'p',
@@ -58,7 +58,7 @@ function withName(next: (name: string) => void, back: () => void): void {
     h(
       'div',
       { class: 'menu' },
-      h('div', { class: 'map-head' }, h('button', { class: 'icon-btn', onclick: back }, '←'), h('h2', {}, 'YOUR NAME'), h('span', {})),
+      h('div', { class: 'head' }, h('button', { class: 'icon-btn', onclick: back }, '←'), h('h2', {}, 'YOUR NAME'), h('span', {})),
       h('p', { class: 'tagline' }, 'Friends will see this name above your player.'),
       h('div', { class: 'col' }, input, h('button', { class: 'btn big', id: 'name-ok', onclick: go }, 'Continue')),
     ),
@@ -127,7 +127,7 @@ export async function hostLobby(stage: Stage, back: () => void): Promise<void> {
         h(
           'div',
           { class: 'menu lobby' },
-          h('div', { class: 'map-head' }, h('button', { class: 'icon-btn', onclick: leave }, '✕'), h('h2', {}, 'YOUR GAME'), h('span', {})),
+          h('div', { class: 'head' }, h('button', { class: 'icon-btn', onclick: leave }, '✕'), h('h2', {}, 'YOUR GAME'), h('span', {})),
           h(
             'div',
             { class: 'split' },
@@ -201,7 +201,7 @@ export async function joinLobby(stage: Stage, back: () => void): Promise<void> {
       h(
         'div',
         { class: 'menu lobby' },
-        h('div', { class: 'map-head' }, h('button', { class: 'icon-btn', onclick: leave }, '←'), h('h2', {}, 'JOIN A GAME'), h('span', {})),
+        h('div', { class: 'head' }, h('button', { class: 'icon-btn', onclick: leave }, '←'), h('h2', {}, 'JOIN A GAME'), h('span', {})),
         h('p', { class: 'tagline' }, 'Ask a friend to tap “Host a game”.'),
         list,
       ),
@@ -238,7 +238,7 @@ export async function joinLobby(stage: Stage, back: () => void): Promise<void> {
             { class: 'menu lobby' },
             h(
               'div',
-              { class: 'map-head' },
+              { class: 'head' },
               h('button', { class: 'icon-btn', onclick: leaveLobby }, '✕'),
               h('h2', {}, client.hostName ? `${client.hostName.toUpperCase()}'S GAME` : 'LOBBY'),
               h('span', {}),

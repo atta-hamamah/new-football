@@ -1,7 +1,7 @@
 // Match numbers, counted on each device from what it sees (so they need no network traffic):
 // possession, shots, passes, tackles, the current passing move, and who is on top right now.
 
-import type { MatchEvent, Team } from './types';
+import { HALF_L, type MatchEvent, type Team } from './types';
 import type { ViewState } from './view';
 
 export class MatchStats {
@@ -44,7 +44,7 @@ export class MatchStats {
       this.team = t;
       this.lastOwner = o;
       this.possession[t] += dt;
-      const target = (t === 0 ? 0.35 : -0.35) + (v.ball.y / 33) * 0.65;
+      const target = (t === 0 ? 0.35 : -0.35) + (v.ball.y / HALF_L) * 0.65;
       this.momentum += (target - this.momentum) * Math.min(1, dt * 0.35);
     }
     return grew;

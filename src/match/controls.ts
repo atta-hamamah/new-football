@@ -1,32 +1,65 @@
 // Landscape touch controls.
 // Left half: floating joystick (push past the rim to sprint, still steering with the stick).
-// Right side: PASS and SHOOT. Hold SHOOT to charge; the stick picks where the shot goes.
-// PASS: tap = ground pass, hold until the ring is full = long ball. Off the ball: tap = switch player, hold = chase the ball.
-// Defending a shot: push the stick toward the ball and tap a button to dive.
+// Right side: four buttons in a diamond, like a console pad: PASS at the bottom, SHOOT on the left,
+// LONG ball on the right, THROUGH ball on top. Hold SHOOT to charge; the stick picks where the shot goes.
+// LONG and THROUGH show their target while held and are played when let go.
+// Without the ball: PASS switches player, SHOOT (held) chases it.
+// FEVER, top right: fills up as the team plays well, and burns when it is ready to be tapped.
+// Defending a shot: push the stick toward the ball and tap any button to dive.
 
 import { haptic } from '../ui/audio';
 import { h } from '../ui/dom';
-import { type Input, SPRINT_AT } from './types';
+import { type Input, NO_INPUT, SPRINT_AT } from './types';
 
 const STICK_R = 60;
 
-const ICON_PASS =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h12M12 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const ICON_SHOOT =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 7.5l3.2 2.3-1.2 3.8h-4l-1.2-3.8z" fill="currentColor"/></svg>';
+type Action = 'pass' | 'shoot' | 'long' | 'through';
 
-function iconButton(cls: string, icon: string, label: string): HTMLButtonElement {
-  const b = h('button', { class: `act ${cls}` });
-  b.innerHTML = `<span class="act-ring"></span><span class="act-face">${icon}<span class="act-label">${label}</span></span>`;
+const icon = (body: string) =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+
+const BALL = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="2.3" fill="currentColor" stroke="none"/>`;
+
+/** Each button: what it does with the ball, and without it (null: nothing). */
+const ACTIONS: Record<Action, { icon: string; label: string; off: { icon: string; label: string } | null }> = {
+  through: { icon: icon(BALL(12, 20) + '<path d="M12 15V4M7 9l5-5 5 5"/>'), label: 'THROUGH', off: null },
+  long: { icon: icon(BALL(4, 18) + '<path d="M6 13C9 5 16 5 20 13M20 7.5V13h-5.500"/>'), label: 'LONG', off: null },
+  shoot: {
+    icon: icon('<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="3.200" fill="currentColor" stroke="none"/>'),
+    label: 'SHOOT',
+    off: { icon: icon('<path d="M4 6l6 6-6 6M12 6l6 6-6 6"/>'), label: 'CHASE' },
+  },
+  pass: {
+    icon: icon(BALL(4, 12) + '<path d="M9 12h11M15 7l5 5-5 5"/>'),
+    label: 'PASS',
+    off: { icon: icon('<path d="M4 9h14M14 5l4 4-4 4M20 15H6M10 19l-4-4 4-4"/>'), label: 'SWITCH' },
+  },
+};
+
+function actionButton(a: Action): HTMLButtonElement {
+  const d = ACTIONS[a];
+  const b = h('button', { class: `act ${a}${d.off ? '' : ' ball-only'}`, title: d.label });
+  const face = (cls: string, f: { icon: string; label: string }) =>
+    `<span class="act-face ${cls}">${f.icon}<span class="act-label">${f.label}</span></span>`;
+  b.innerHTML = '<span class="act-ring"></span>' + face('on-ball', d) + face('off-ball', d.off ?? d);
   return b;
 }
+
+const FLAME = icon(
+  '<path d="M13.200 2c.4 3.400-3.700 5.200-3.900 9.200-.1 1.300.3 2.300.9 3-1.500-.5-2.400-1.900-2.400-3.700C6.200 11.900 5.300 13.900 5.300 16c0 3.500 3 6 6.700 6s6.700-2.600 6.700-6.300c0-3.100-1.500-4.700-2.900-6.700C14.600 7.200 13.500 5 13.200 2z" fill="currentColor" stroke="none"/>',
+);
 
 export class Controls {
   readonly el: HTMLElement;
   private readonly base: HTMLElement;
   private readonly knob: HTMLElement;
-  private readonly passBtn: HTMLButtonElement;
-  private readonly shootBtn: HTMLButtonElement;
+  private readonly buttons: Record<Action, HTMLButtonElement>;
+  /** Which buttons are held down. */
+  private readonly down: Record<Action, boolean> = { pass: false, shoot: false, long: false, through: false };
+  private readonly fever: HTMLButtonElement;
+  private feverDown = false;
+  /** Buttons tapped since the last read: a tap that comes and goes between two frames still counts. */
+  private readonly tapped = new Set<Action | 'fever'>();
   private readonly diveHint: HTMLElement;
   private readonly kickHint: HTMLElement;
   private stickId: number | null = null;
@@ -34,8 +67,6 @@ export class Controls {
   /** Joystick in screen space (x right, y down), magnitude 0..1. */
   private stick = { x: 0, y: 0 };
   private keys = new Set<string>();
-  private pass = false;
-  private shoot = false;
   private dive = -1;
   private diving = false;
 
@@ -44,8 +75,14 @@ export class Controls {
     this.base = h('div', { class: 'stick-base hidden' });
     this.knob = h('div', { class: 'stick-knob' });
     this.base.appendChild(this.knob);
-    this.passBtn = iconButton('pass', ICON_PASS, 'PASS');
-    this.shootBtn = iconButton('shoot', ICON_SHOOT, 'SHOOT');
+    this.buttons = {
+      through: actionButton('through'),
+      long: actionButton('long'),
+      shoot: actionButton('shoot'),
+      pass: actionButton('pass'),
+    };
+    this.fever = h('button', { class: 'fever-btn', id: 'fever', title: 'Fever' });
+    this.fever.innerHTML = `<span class="fever-ring"></span><span class="fever-face">${FLAME}<b>FEVER</b></span>`;
     this.diveHint = h(
       'div',
       { class: 'dive-hint hidden' },
@@ -53,7 +90,7 @@ export class Controls {
       h('div', { class: 'dive-sub' }, 'Push the stick toward the ball · tap to dive'),
       h('div', { class: 'dive-bar' }, h('span', {})),
     );
-    this.kickHint = h('div', { class: 'kick-hint hidden' }, 'Tap PASS to kick off · hold till the ring is full for a long ball');
+    this.kickHint = h('div', { class: 'kick-hint hidden' }, 'Tap PASS to kick off');
     const zone = h('div', { class: 'stick-zone' });
     const hint = h('div', { class: 'stick-hint' }, 'MOVE');
     this.el = h(
@@ -62,10 +99,19 @@ export class Controls {
       zone,
       hint,
       this.base,
-      h('div', { class: 'buttons' }, this.passBtn, this.shootBtn),
+      h('div', { class: 'buttons' }, ...Object.values(this.buttons)),
+      this.fever,
       this.diveHint,
       this.kickHint,
     );
+
+    this.fever.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.fever.setPointerCapture?.(e.pointerId);
+      this.feverDown = true;
+      this.tapped.add('fever');
+    });
+    for (const t of ['pointerup', 'pointercancel']) this.fever.addEventListener(t, () => (this.feverDown = false));
 
     zone.addEventListener('pointerdown', (e) => {
       hint.remove();
@@ -93,8 +139,12 @@ export class Controls {
       btn.addEventListener('pointerup', up);
       btn.addEventListener('pointercancel', up);
     };
-    hold(this.passBtn, (v) => (this.pass = v));
-    hold(this.shootBtn, (v) => (this.shoot = v));
+    for (const a of Object.keys(this.buttons) as Action[]) {
+      hold(this.buttons[a], (v) => {
+        this.down[a] = v;
+        if (v) this.tapped.add(a);
+      });
+    }
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('keyup', this.onKeyUp);
   }
@@ -121,16 +171,28 @@ export class Controls {
 
   /** Fills the ring on the SHOOT button (0..1), or hides it (-1). */
   setCharge(c: number): void {
-    this.shootBtn.style.setProperty('--charge', String(Math.max(0, c)));
-    this.shootBtn.classList.toggle('charging', c >= 0);
-    this.shootBtn.classList.toggle('full', c >= 0.999);
+    const b = this.buttons.shoot;
+    b.style.setProperty('--charge', String(Math.max(0, c)));
+    b.classList.toggle('charging', c >= 0);
+    b.classList.toggle('full', c >= 0.999);
   }
 
-  /** Fills the ring on the PASS button while a long ball charges (0..1, full = long ball), or hides it (-1). */
-  setPassCharge(c: number): void {
-    this.passBtn.style.setProperty('--charge', String(Math.max(0, c)));
-    this.passBtn.classList.toggle('charging', c >= 0);
-    this.passBtn.classList.toggle('full', c >= 0.999);
+  /** The buttons say what they do right now: with the ball, or without it. */
+  setDefending(on: boolean): void {
+    this.el.classList.toggle('defending', on);
+  }
+
+  /** The fever meter (0..1), or how much of it is left while it lasts (0..1). */
+  setFever(meter: number, left: number): void {
+    const f = this.fever;
+    f.style.setProperty('--fill', (left > 0 ? left : meter).toFixed(3));
+    f.classList.toggle('ready', left <= 0 && meter >= 1);
+    f.classList.toggle('on', left > 0);
+  }
+
+  /** Lights up THROUGH while there is a good one to play. */
+  setRunner(on: boolean): void {
+    this.buttons.through.classList.toggle('hot', on);
   }
 
   /** Shows "tap PASS to kick off" while it's my kickoff. */
@@ -186,7 +248,7 @@ export class Controls {
 
   private readonly onKey = (e: KeyboardEvent) => {
     this.keys.add(e.key.toLowerCase());
-    if (this.diving && (e.key === ' ' || e.key.toLowerCase() === 'j' || e.key.toLowerCase() === 'k')) this.commitDive();
+    if (this.diving && [' ', 'j', 'k', 'l', 'i'].includes(e.key.toLowerCase())) this.commitDive();
   };
 
   private readonly onKeyUp = (e: KeyboardEvent) => {
@@ -198,6 +260,7 @@ export class Controls {
     let sx = this.stick.x;
     let sy = this.stick.y;
     const k = this.keys;
+    const pressed = (a: Action) => this.down[a] || this.tapped.has(a);
     const kx = (k.has('arrowright') || k.has('d') ? 1 : 0) - (k.has('arrowleft') || k.has('a') ? 1 : 0);
     const ky = (k.has('arrowdown') || k.has('s') ? 1 : 0) - (k.has('arrowup') || k.has('w') ? 1 : 0);
     if (kx || ky) {
@@ -206,14 +269,20 @@ export class Controls {
       sx = (kx / l) * mag;
       sy = (ky / l) * mag;
     }
-    return {
+    const input: Input = {
+      ...NO_INPUT,
       // Landscape: screen right = towards the goal you attack (pitch +y for team 0),
       // screen down = pitch +x. Mirrored for the other team.
       mx: sy * this.flip,
       my: sx * this.flip,
-      pass: !this.diving && (this.pass || (k.has(' ') && !this.diving) || k.has('j')),
-      shoot: !this.diving && (this.shoot || k.has('k')),
+      pass: !this.diving && (pressed('pass') || k.has(' ') || k.has('j')),
+      shoot: !this.diving && (pressed('shoot') || k.has('k')),
+      long: !this.diving && (pressed('long') || k.has('l')),
+      through: !this.diving && (pressed('through') || k.has('i')),
+      fever: this.feverDown || this.tapped.has('fever') || k.has('f'),
       dive: this.dive,
     };
+    this.tapped.clear();
+    return input;
   }
 }

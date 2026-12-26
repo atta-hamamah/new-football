@@ -15,7 +15,7 @@ import { SoftLayer, softSprite, vignette } from './soft';
 export const PX = 22; // world pixels per metre
 const GOAL_DEPTH = 1.8;
 /** Camera zoom: high enough to see most of the pitch, close enough to read the players; it follows the ball. */
-const BASE_ZOOM = 0.95;
+const BASE_ZOOM = 0.85;
 
 export interface TeamKit {
   color: number;
@@ -127,6 +127,15 @@ interface Particle {
   flame?: boolean;
 }
 
+/** The pass a player is about to play, drawn before it is. */
+export interface PassAim {
+  from: number;
+  to: number;
+  kind: 'pass' | 'long' | 'through';
+  /** Where a through ball is played (pitch metres). */
+  spot?: { x: number; y: number };
+}
+
 /** Words floating up from a player. */
 interface Callout {
   tag: Container;
@@ -146,6 +155,8 @@ interface Wave {
   fill: boolean;
 }
 
+/** Each kind of pass in the colour of its button. */
+const PASS_COLOR = { pass: 0xffffff, long: 0xff8fd0, through: 0x4ff7a5 } as const;
 /** How many past positions make a run's streak. */
 const STREAK = 16;
 const CALLOUT_TIME = 1.1;
@@ -193,7 +204,9 @@ export class MatchScene implements Scene {
   private leadX = 0;
   private leadY = 0;
   /** Who my player's PASS would find right now. */
-  passAim: { from: number; to: number; long: boolean } | null = null;
+  passAim: PassAim | null = null;
+  /** Only watching (behind the menus): nobody to point out off screen, and the picture is centred. */
+  spectator = false;
   /** The player to follow after a goal, or -1. */
   scorer = -1;
   view: ViewState | null = null;
@@ -248,11 +261,11 @@ export class MatchScene implements Scene {
       g.roundRect(x + 3, y + 3, w - 6, h - 6, 3).fill({ color: c, alpha: 0.55 });
     };
     const bw = 8 * PX;
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < Math.ceil((2 * L) / bw); i++) {
       board(-L + i * bw - 10, -W - 3.2 * PX, bw - 6, 0.9 * PX, i);
       board(-L + i * bw - 10, W + 2.3 * PX, bw - 6, 0.9 * PX, i + 2);
     }
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < Math.floor((2 * W) / bw); i++) {
       board(-L - 3.4 * PX, -W + i * bw + 10, 0.9 * PX, bw - 6, i + 1);
       board(L + 2.5 * PX, -W + i * bw + 10, 0.9 * PX, bw - 6, i + 3);
     }
@@ -626,6 +639,12 @@ export class MatchScene implements Scene {
       if (last && Math.hypot(at.x - last.x, at.y - last.y) > 60) tr.length = 0;
       if (dt > 0) tr.push(at);
       if (tr.length > STREAK) tr.shift();
+      if (v.fever[p.team].left > 0 && p.role > 0) {
+        // Fever burns behind him, so his colour and number stay clear.
+        const f = 1 + Math.sin(this.time * 15 + i * 1.7) * 0.09;
+        g.circle(at.x, at.y, R * 1.75 * f).fill({ color: 0xff4a00, alpha: 0.3 });
+        g.circle(at.x, at.y, R * 1.42 * f).fill({ color: 0xffa51f, alpha: 0.6 });
+      }
       if (p.team !== this.viewTeam || v.state !== 'play') return;
       if (p.running) {
         // A run: a streak behind him and a chevron on the way ahead.
@@ -659,29 +678,39 @@ export class MatchScene implements Scene {
     const aim = this.passAim;
     if (aim && v.players[aim.from] && v.players[aim.to]) {
       const a = this.w(v.players[aim.from].x, v.players[aim.from].y);
-      const b = this.w(v.players[aim.to].x, v.players[aim.to].y);
+      const man = this.w(v.players[aim.to].x, v.players[aim.to].y);
+      const b = aim.spot ? this.w(aim.spot.x, aim.spot.y) : man;
+      const long = aim.kind === 'long';
       const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
       const ux = (b.x - a.x) / d;
       const uy = (b.y - a.y) / d;
-      const color = aim.long ? 0x4ff7c5 : 0xffffff;
+      const color = PASS_COLOR[aim.kind];
+      const strong = aim.kind === 'pass' ? 0.42 : 0.9;
       // Dashes running towards him; a long ball is an arc of dots over the top.
       const gap = 22;
       for (let s = R * 1.9 + ((this.time * 60) % gap); s < d - R * 1.7; s += gap) {
         const k = s / d;
-        const up = aim.long ? Math.sin(k * Math.PI) * Math.min(90, d * 0.18) : 0;
+        const up = long ? Math.sin(k * Math.PI) * Math.min(90, d * 0.18) : 0;
         const x = a.x + ux * s;
         const y = a.y + uy * s - up;
-        if (aim.long) g.circle(x, y, 3.2).fill({ color, alpha: 0.75 });
+        if (long) g.circle(x, y, 3.2).fill({ color, alpha: 0.75 });
         else
           g.moveTo(x, y)
             .lineTo(x + ux * 9, y + uy * 9)
-            .stroke({ width: 3, color, alpha: 0.42, cap: 'round' });
+            .stroke({ width: aim.spot ? 4 : 3, color, alpha: strong, cap: 'round' });
+      }
+      if (aim.spot) {
+        // The spot it is played into, and the runner's way to it.
+        g.circle(b.x, b.y, 7 + Math.sin(this.time * 9) * 1.5).fill({ color, alpha: 0.9 });
+        g.moveTo(man.x, man.y)
+          .lineTo(b.x, b.y)
+          .stroke({ width: R * 1.1, color, alpha: 0.2, cap: 'round' });
       }
       const t = this.time * 2.2;
       for (let k = 0; k < 4; k++) {
         const a0 = t + (k * Math.PI) / 2;
-        g.moveTo(b.x + Math.cos(a0) * R * 1.45, b.y + Math.sin(a0) * R * 1.45)
-          .arc(b.x, b.y, R * 1.45, a0, a0 + 0.9)
+        g.moveTo(man.x + Math.cos(a0) * R * 1.45, man.y + Math.sin(a0) * R * 1.45)
+          .arc(man.x, man.y, R * 1.45, a0, a0 + 0.9)
           .stroke({ width: 3.5, color, alpha: 0.9, cap: 'round' });
       }
     }
@@ -830,9 +859,9 @@ export class MatchScene implements Scene {
     const cy = Math.max(-maxY, Math.min(maxY, this.camY));
     this.shakeAmt *= Math.pow(0.003, dt);
     this.world.scale.set(this.zoom);
-    // Focus a little left of centre: the buttons live on the right, where you attack.
+    // Focus well left of centre: the buttons cover the right, and what is ahead of you matters most.
     this.world.position.set(
-      VIEW_W * 0.45 - cx * this.zoom + (Math.random() - 0.5) * this.shakeAmt,
+      VIEW_W * (this.spectator ? 0.5 : 0.38) - cx * this.zoom + (Math.random() - 0.5) * this.shakeAmt,
       VIEW_H / 2 + 14 - cy * this.zoom + (Math.random() - 0.5) * this.shakeAmt,
     );
     if (v) this.drawMarkers(v);
@@ -842,7 +871,7 @@ export class MatchScene implements Scene {
   private drawMarkers(v: ViewState): void {
     const s = this.screen;
     // Hidden during a shot, which is a moment to focus on the ball.
-    this.markers.visible = v.state !== 'duel';
+    this.markers.visible = v.state !== 'duel' && !this.spectator;
     const r = DISC_R * PX * this.zoom;
     const left = s.x + 40;
     const right = s.x + s.w - 40;
@@ -965,14 +994,6 @@ export class MatchScene implements Scene {
             });
           }
         }
-        // Long-ball charge meter: only a full ring is a long ball.
-        if (p.passCharge >= 0) {
-          const full = p.passCharge >= 0.999;
-          ring
-            .arc(0, 0, r + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, p.passCharge))
-            .stroke({ width: full ? 8 : 6, color: full ? 0xd6fff3 : 0x4ff7c5, cap: 'round' });
-          if (full) glow.add(pos.x, pos.y, (r + 18) * 1.4, (r + 18) * 1.4, 0x4ff7c5, 0.35);
-        }
         const tag = this.nameTag(p.human, mine ? 'YOU' : (this.names.get(p.human) ?? `P${p.human + 1}`), mine);
         tag.position.set(pos.x, pos.y - r - 26);
         tag.visible = true;
@@ -985,6 +1006,24 @@ export class MatchScene implements Scene {
         const c = p.team === this.viewTeam ? 0x78c8ff : 0xff5a3d;
         ring.circle(0, 0, r + 6).stroke({ width: 5, color: c, alpha: 0.9 });
         glow.add(pos.x, pos.y, r * 2.1, r * 2.1, c, 0.4);
+      }
+      // Fever: he burns, and leaves embers behind him.
+      if (v.fever[p.team].left > 0 && p.role > 0) {
+        const flick = 0.85 + Math.sin(this.time * 17 + i * 2) * 0.15;
+        glow.add(pos.x, pos.y, r * 2.3 * flick, r * 2.3 * flick, 0xff5a00, 0.13);
+        ring.circle(0, 0, r + 2).stroke({ width: 3, color: mix(0xff5a00, 0xffd34d, flick - 0.5), alpha: 0.95 });
+        if (Math.random() < 0.55) {
+          this.emit({
+            x: pos.x + (Math.random() - 0.5) * r * 1.6,
+            y: pos.y + (Math.random() - 0.5) * r * 1.6,
+            vx: (Math.random() - 0.5) * 30,
+            vy: -40 - Math.random() * 50,
+            life: 0.35 + Math.random() * 0.3,
+            size: r * 0.42,
+            grow: -r * 0.6,
+            flame: true,
+          });
+        }
       }
       // Sprint dust.
       if (p.sprinting && Math.random() < 0.5) {
@@ -1043,6 +1082,8 @@ export class MatchScene implements Scene {
           });
       }
     }
+    const hotBall = v.ball.owner >= 0 && v.fever[v.players[v.ball.owner].team].left > 0;
+    if (hotBall) glow.add(b.x, b.y - lift, br * 3.4, br * 3.4, 0xff7a1f, 0.5);
     if (fire) {
       // Flaming tail: flames stream back from the ball, plus a few bright sparks.
       const dirx = prev ? b.x - prev.x : 0;

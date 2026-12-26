@@ -11,10 +11,18 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('protocol', () => {
   it('round-trips inputs, keeping a full push at the edge', () => {
-    const i = decodeInput(encodeInput({ mx: 0.6, my: 0.8, pass: true, shoot: false, dive: 4 }));
+    const i = decodeInput(
+      encodeInput({ mx: 0.6, my: 0.8, pass: true, shoot: false, long: false, through: true, fever: true, dive: 4, ax: -3.1, ay: 1.9 }),
+    );
     expect(Math.hypot(i.mx, i.my)).toBeGreaterThanOrEqual(0.999);
     expect(i.pass).toBe(true);
     expect(i.shoot).toBe(false);
+    expect(i.long).toBe(false);
+    expect(i.through).toBe(true);
+    expect(i.fever).toBe(true);
+    // Aimed to within a few centimetres.
+    expect(i.ax).toBeCloseTo(-3.1, 1);
+    expect(i.ay).toBeCloseTo(1.9, 1);
     expect(i.dive).toBe(4);
     expect(decodeInput(encodeInput(NO_INPUT)).dive).toBe(-1);
   });

@@ -4,8 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#050914" />
-    <meta name="description" content="Penalty duels, upgrades, boss keepers, and 7v7 with friends over Wi-Fi." />
+    <meta name="description" content="7v7 football against the computer or friends on the same Wi-Fi. Your team, your tactics." />
     <title>Spot Kick</title>
+    <!-- Opened from the Home Screen it runs without any browser bars (on iPhones the only way to get rid of them). -->
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1430'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%23fff'/%3E%3Cpath d='M32 22l8 6-3 9h-10l-3-9z' fill='%23111'/%3E%3C/svg%3E"
@@ -17,6 +23,7 @@
     <div id="rotate">
       <div class="phone"></div>
       Turn your phone sideways to play
+      <small>or tap here</small>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

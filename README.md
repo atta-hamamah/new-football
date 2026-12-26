@@ -1,9 +1,6 @@
 # Spot Kick ⚽
 
-Mobile football game with two modes:
-
-- **Penalty Run** (solo roguelike): 8 shootouts from Sunday League to The Final. Read each keeper's habits and body language, pick upgrades after every win, beat two boss keepers. There's also a **Daily Run**, the same seed for everyone, with a shareable result.
-- **7v7 Match** (landscape): arcade top-down football against the computer (Easy / Normal / Hard) or **with friends on the same Wi-Fi**. Every shot turns into a duel with the keeper: the defender swipes to dive.
+7v7 arcade football for phones, seen from above: against the computer (Easy / Normal / Hard) or **with friends on the same Wi-Fi**. Pick your team's tactics, play triangles, time your runs past the last defender. Every shot turns into a duel with the keeper, and a drawn match is settled on penalties.
 
 Built with TypeScript + PixiJS, packaged for iPhone and Android with Capacitor.
 
@@ -13,6 +10,8 @@ Built with TypeScript + PixiJS, packaged for iPhone and Android with Capacitor.
 npm install
 npm run dev            # http://localhost:5173 (use your phone on the same network: http://<computer-ip>:5173)
 ```
+
+On an Android phone the browser's bars disappear when you turn the phone or start to play. On an iPhone, use Share → Add to Home Screen and open the game from there.
 
 ### Wi-Fi play in browsers (development)
 
@@ -25,24 +24,32 @@ npm run dev            # then open the game in two browsers / devices on the sam
 
 ## Controls
 
-**Penalty Run**
-
-- Shooting: drag to move the aim, release to shoot. The aim wobbles more near the corners and the longer you hold.
-- Keeping: watch the run-up lean, then swipe left / right / up (or tap to stay) when the ball is struck. Keys: `Q W E / A S D`.
-
-**7v7** (landscape: you always attack to the right)
+Landscape; you always attack to the right.
 
 - Kickoff: the taker must pass to the teammate beside them (tap PASS) before anyone can move.
 - Left thumb: floating joystick. Push past the rim to sprint (you can't turn while sprinting).
-- **PASS** (acts on release): tap → fast ground pass to the nearest teammate the stick points at (no direction → nearest of all). Hold until the ring is full → lofted long ball to the far teammate that way (released before that, it's still a ground pass). Nobody, teammate or opponent, can touch a long ball until it lands.
-- Without the ball: tap PASS → switch to the player nearest the ball (the next nearest if that's already you); hold PASS → your player chases the ball. Touch the ball carrier to win the ball: they're knocked back for a moment and can't take it straight back. Teammates off screen show as numbered markers on the edge, pointing at them.
+- Four buttons in a diamond, like a console pad: **PASS** at the bottom, **SHOOT** on the left, **LONG** on the right, **THROUGH** on top.
+- **PASS**: a ground pass to the nearest teammate the stick points at (no direction → nearest of all). Teammates off screen show as numbered markers on the edge, pointing at them.
+- **THROUGH**: into the space ahead of a teammate, who runs onto it (the button lights up when one is away and would win the race to it). **LONG**: over the top to the far one that way; nobody can touch it until it lands. Hold either to see where it will go, let go to play it.
+- Without the ball the buttons change: **SWITCH** (PASS) takes the player nearest the ball, and holding **CHASE** (SHOOT) runs at it.
 - **SHOOT**: hold to power up, release to shoot. The longer you hold, the faster the ball, and the less time the keeper has. **Full power = 🔥 fireball.**
 - Aiming: the held stick picks the target. Push up for the top post, down for the bottom post, centred (or straight ahead) for the middle. Push it to the edge to shoot high. You can't shoot from your own half.
 - Shot rules: outside the box the keeper must guess the side; weak shots from range are always saved, and so are shots down the middle (unless it's a fireball). Inside the box he must guess side _and_ height. In the six-yard box it always goes in. A defender standing right in the path of a shot blocks it (not a fireball, not in the six-yard box), so work a yard first.
 - Beating a man: a computer defender holds you up, then glows red and lunges. Flick the stick back against your run to **cut** the ball away from him: a missed lunge leaves him off balance.
 - The ring and dashes show who PASS would find. Teammates sending out green rings are calling for it; a gold streak is a run in behind.
 - When they shoot at you: push the stick toward the ball (to the edge for a high dive) and tap a button to dive. If you don't tap in time, the keeper dives where your stick points.
-- Keyboard: `WASD`/arrows to move, `Shift` to sprint, `J`/`Space` to pass, hold `K` to shoot.
+- Keyboard: `WASD`/arrows to move, `Shift` to sprint, `J`/`Space` to pass, hold `K` to shoot, `L` long ball, `I` through ball, `F` fever.
+
+### Fever
+
+Playing well fills the flame at the top right: passes (more in a long move, next to nothing to and fro between two players), tackles, interceptions, cuts, give-and-goes, saves, and a little for conceding. When it burns, tap it (`F` on a keyboard): for six seconds the whole team runs faster without tiring and every shot is a fireball. It ends when somebody scores. The other side has one too: a flame by their name means it is ready.
+
+### Penalties
+
+A match that ends level goes to a shootout: five kicks each, then sudden death. On Wi-Fi one player shoots while the other keeps goal, each on their own phone; friends on a team take turns.
+
+- Taking one: drag to aim, let go to shoot. The aim wobbles more near the corners and the longer you hold. The keeper's lean is a clue, but not always an honest one.
+- In goal: watch the run-up, then swipe left / right / up to dive (a tap stays put). Keys: `Q W E / A S D`.
 
 ## Tactics
 
@@ -62,10 +69,9 @@ On Wi-Fi each team has its own: set them in the lobby (the first player on a tea
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm run dev`             | Dev server                                                                                                                                                                |
 | `npm run build`           | Type-check + production web build into `dist/`                                                                                                                            |
-| `npm test`                | Unit tests: duel rules, keepers, run, shootout, 7v7 rules, tactics, AI, netcode                                                                                           |
-| `npm run test:e2e`        | Playwright: plays a shootout, a match vs computer, and a two-phone Wi-Fi game                                                                                             |
+| `npm test`                | Unit tests: match rules, tactics, AI, shootout, netcode                                                                                                                   |
+| `npm run test:e2e`        | Playwright: a match vs computer, a two-phone Wi-Fi game, and a shootout                                                                                                   |
 | `npm run shots`           | Landscape-phone screenshots of every main screen into `test-results/shots/`                                                                                               |
-| `npm run balance`         | Simulates thousands of Penalty Runs with bot players and prints the difficulty curve                                                                                      |
 | `npm run lab`             | Plays whole 7v7 matches headlessly and measures the football (passing, movement, difficulty). `npm run lab -- tactics` plays every attack plan against every defence plan |
 | `npm run lan-dev`         | Wi-Fi stand-in relay for browser multiplayer                                                                                                                              |
 | `npm run lint` / `format` | Prettier                                                                                                                                                                  |
@@ -84,16 +90,15 @@ CI builds a debug **APK** on every push. Download it from the run's artifacts (`
 
 ```
 src/
-  duel/      Shot vs keeper rules, keeper/shooter personalities and tells, aim wobble
-  run/       Penalty Run: stages, opponents, upgrades, shootout rules, bot players
-  penalty/   Penalty Run screens and game flow
+  duel/      Goal geometry shared by shots in a match and penalties
+  shootout/  Penalties after a draw: rules, the computer as keeper and taker, the screen
   match/     7v7: simulation (60 Hz, authoritative), tactics, controls, view/snapshots
     ai/      Computer players: attack (space, runs, passing), carrier, defence (press, mark, tackle)
   net/       Wi-Fi: protocol, host, client, transports (native plugin, dev relay, in-memory)
-  render/    PixiJS scenes: night-stadium penalty view, top-down pitch
+  render/    PixiJS scenes: the pitch from above, and the penalty view from behind the ball
   ui/        Menus, sound (all synthesised with Web Audio), save data
 android/, ios/   Native projects; the in-app LanNet plugin lives in
                  android/app/src/main/java/.../LanNetPlugin.java and ios/App/App/LanNetPlugin.swift
 ```
 
-**Wi-Fi multiplayer design.** The host phone runs the only real simulation. Other phones send their joystick and buttons (5 bytes, up to 60/s) and receive compact snapshots 30 times a second. They draw them about 75 ms behind real time, blended for smoothness. Phones find each other with Bonjour/mDNS (`_spotkick._tcp`), so nobody types IP addresses. Players who leave are handed back to the computer.
+**Wi-Fi multiplayer design.** The host phone runs the only real simulation. Other phones send their joystick and buttons (7 bytes, up to 60/s) and receive compact snapshots 30 times a second. They draw them about 75 ms behind real time, blended for smoothness. Phones find each other with Bonjour/mDNS (`_spotkick._tcp`), so nobody types IP addresses. Players who leave are handed back to the computer.

@@ -13,7 +13,6 @@
     "shots": "playwright test --project=shots --workers=1",
     "lint": "prettier --check .",
     "format": "prettier --write .",
-    "balance": "tsx scripts/balance.ts",
     "lab": "tsx scripts/lab.ts",
     "lan-dev": "tsx scripts/lan-dev-server.ts"
   },

@@ -15,15 +15,17 @@ import { type AiMove, clamp, dist, type Pt, readTime, seek, skillOf, type TeamPl
 
 /** How far off the man on the ball a hunter holds him up (just out of tackling reach). */
 const CONTAIN = 2.35;
+/** Seconds an opponent can be past the line before somebody goes with him. */
+const LINGER = 0.9;
 /** A lunge: crouch, then this fast for this long. */
 export const WINDUP = 0.16;
 export const LUNGE = 0.24;
-const LUNGE_SPEED = 13;
+const LUNGE_SPEED = 14;
 
 /** Speed that suits the distance to go: stroll, stride or sprint. */
 function pace(d: number, urgent: boolean): number {
   if (urgent && d > 3) return SPRINT;
-  return d > 10 ? SPRINT * 0.92 : d > 3.5 ? 7.7 : WALK * 0.85;
+  return d > 10 ? SPRINT * 0.92 : d > 3.5 ? 8.3 : WALK * 0.85;
 }
 
 /**
@@ -69,20 +71,26 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
   const since = (sim.tick - plan.turn) * DT;
   const swarm = plan.won && since < def.counterPress;
   const at = (r: number): Pt => toTeam(team, P[base + r].x, P[base + r].y);
-  // Within shooting range: no more waiting.
+  // Right in front of goal everyone goes in; within shooting range, no more waiting.
+  const close = bt.y < -HALF_L + def.guard - 5 && Math.abs(bt.x) < BOX_HALF_W + 2;
   const danger = bt.y < -HALF_L + def.guard && Math.abs(bt.x) < BOX_HALF_W + 4;
 
+  // Someone who has just strayed past the line is on his way back: nobody follows him, and the line holds.
+  // If he stays there he is a man free in front of goal, and gets picked up.
+  const foes = (1 - team) as Team;
+  const straying = (i: number) => i !== carrier && sim.beyond[i] > 0 && sim.beyond[i] < LINGER;
+
   // --- who hunts, who covers ---
-  const humanNear = o ? P.some((q) => q.team === team && q.human >= 0 && q.stun <= 0 && Math.hypot(q.x - o.x, q.y - o.y) < 4.5) : false;
+  const humanNear = o ? P.some((q) => q.team === team && q.human >= 0 && q.stun <= 0 && Math.hypot(q.x - o.x, q.y - o.y) < 8) : false;
   const engaged = swarm || danger || bt.y < def.engage;
   plan.press = engaged;
-  let hunters = !o || o.role === 0 ? 0 : engaged ? def.hunters + (swarm ? 1 : 0) + (danger && def.hunters < 2 ? 1 : 0) : 1;
+  let hunters = !o || o.role === 0 ? 0 : engaged ? def.hunters + (swarm ? 1 : 0) + (close && def.hunters < 2 ? 1 : 0) : 1;
   // You are on him already: a teammate covers behind you instead of getting in your way.
-  if (humanNear && hunters > 0 && !swarm) hunters--;
+  if (humanNear && hunters > 0) hunters--;
   /** Whether one of theirs without the ball would be through on goal if the man at `me` left. */
   const loose = (me: Pt) =>
     P.some((q, i) => {
-      if (q.team === team || q.role === 0 || i === carrier) return false;
+      if (q.team === team || q.role === 0 || i === carrier || straying(i)) return false;
       const a = toTeam(team, q.x, q.y);
       return a.y < me.y + 4 && Math.abs(a.x - me.x) < 14;
     });
@@ -129,22 +137,23 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
   let back = clamp(Math.min(bt.y - def.behind + step, bt.y - 2.5), def.low, def.high);
   // Near our box nobody of theirs is left standing behind the line: it drops with him.
   if (bt.y < -HALF_L + 20) {
-    for (const q of P) {
-      if (q.team === team || q.role === 0) continue;
-      const a = toTeam(team, q.x, q.y);
+    for (let i = foes * PLAYERS_PER_TEAM + 1; i < (foes + 1) * PLAYERS_PER_TEAM; i++) {
+      if (straying(i)) continue;
+      const a = toTeam(team, P[i].x, P[i].y);
       if (Math.abs(a.x) < 12) back = Math.min(back, Math.max(a.y - 0.8, -HALF_L + 3.5));
     }
   }
   const mid = clamp(back + 7.5 * def.depth, -HALF_L + 8, Math.max(back + 4, bt.y + 3));
-  const slide = bt.x * 0.45;
+  const slide = bt.x * 0.3;
   const home: Pt[] = [
     { x: 0, y: 0 },
-    { x: -6.5 * def.width + slide, y: back },
-    { x: 6.5 * def.width + slide, y: back },
-    { x: -11 * def.width + slide, y: mid + 0.5 },
-    { x: 11 * def.width + slide, y: mid + 0.5 },
+    { x: -7.4 * def.width + slide, y: back },
+    { x: 7.4 * def.width + slide, y: back },
+    { x: -12.5 * def.width + slide, y: mid + 0.5 },
+    { x: 12.5 * def.width + slide, y: mid + 0.5 },
     // The striker screens the pass back, and stays up for the counter.
-    { x: bt.x * 0.5, y: engaged ? clamp(bt.y + 4, def.outlet, 20) : bt.y - 6 },
+    // Well off the ball either way: his job is the next pass, not this one.
+    { x: bt.x * 0.25, y: engaged ? clamp(bt.y + 9, def.outlet, 24) : bt.y - 8 },
     { x: slide * 1.1, y: mid - 1 },
   ];
   for (const p of home) p.x = clamp(p.x, -(HALF_W - 3), HALF_W - 3);
@@ -159,11 +168,11 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
   }
   const men: { i: number; p: Pt; threat: number }[] = [];
   P.forEach((q, i) => {
-    if (q.team === team || q.role === 0 || i === carrier) return;
+    if (q.team === team || q.role === 0 || i === carrier || straying(i)) return;
     // A human of ours is already on him.
     if (P.some((m) => m.team === team && m.human >= 0 && Math.hypot(m.x - q.x, m.y - q.y) < 2.5)) return;
     // A zone sees the run coming; a man-marker can only react to it.
-    const see = def.man ? 0 : 0.35;
+    const see = def.man ? -0.3 : 0.35;
     const p = toTeam(team, q.x + q.vx * see, q.y + q.vy * see);
     // Danger: near our goal, central, and near the ball.
     const threat =
@@ -206,6 +215,8 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
     const behind = m === deepest && a.y < home[r].y - 2;
     const pull = def.man || behind ? 1 : clamp(0.45 + m.threat * 0.3 - dist(home[r], s) / (def.zone * 3), 0.25, 1);
     spot[r] = { x: home[r].x + (s.x - home[r].x) * pull, y: home[r].y + (s.y - home[r].y) * pull };
+    // The back two stay level, unless there is a man behind the line to pick up.
+    if (r <= 2 && !def.man && !danger && !behind) spot[r].y = Math.max(spot[r].y, back - 1);
   });
   // Nobody to mark: step into the lane from the man on the ball to whoever is nearest that line.
   if (o) {
@@ -228,7 +239,8 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
     // Behind the hunter, towards the middle: beat one and the next is there.
     const r = plan.cover - base;
     sim.brain[plan.cover].mark = -1;
-    spot[r] = { x: bt.x * 0.72, y: Math.max(bt.y - (danger ? 3.5 : 5.5), -HALF_L + 3.5) };
+    // Far enough back to deal with a man who has got past, not to join the crowd.
+    spot[r] = { x: bt.x * 0.65, y: Math.max(bt.y - (close ? 4.5 : 10.5), -HALF_L + 3.5) };
   }
   for (const i of plan.hunters) sim.brain[i].mark = carrier;
   // Room between them: two in the same place mark nobody.
@@ -250,7 +262,7 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
     plan.spot[r] = toTeam(team, spot[r].x, spot[r].y);
     // Caught the wrong side of the ball, or his man is away: sprint back.
     const run = sim.brain[base + r].mark;
-    const away = run >= 0 && Math.hypot(P[run].vx, P[run].vy) > 8;
+    const away = run >= 0 && Math.hypot(P[run].vx, P[run].vy) > 8.6;
     plan.speed[r] = pace(d, (me.y > bt.y + 2 && spot[r].y < me.y - 2) || (away && d > 2.5) || (danger && d > 3));
   }
 }
@@ -297,7 +309,7 @@ export function hunt(sim: MatchSim, i: number, rank: number): AiMove {
   const inRange = Math.abs(o.y - goal.y) < def.guard && Math.abs(o.x) < BOX_HALF_W + 4;
 
   if (d < 3.6) {
-    if (br.contain === 0) br.patience = [0.95, 0.6, 0.3][diff] * def.patience * (0.75 + sim.rng.next() * 0.5) * (inRange ? 0.4 : 1);
+    if (br.contain === 0) br.patience = [0.95, 0.6, 0.36][diff] * def.patience * (0.75 + sim.rng.next() * 0.5) * (inRange ? 0.4 : 1);
     br.contain += DT;
   } else br.contain = Math.max(0, br.contain - DT * 2);
 
@@ -391,7 +403,7 @@ export function closeDown(sim: MatchSim, i: number, rank: number): AiMove {
   if ((sim.tick - sim.passTick) * DT < readTime(sim, p.team)) return { vx: p.vx * 0.9, vy: p.vy * 0.9, look: sim.ball };
   const q = sim.players[sim.ball.passTarget];
   const goalY = p.team === 0 ? -HALF_L : HALF_L;
-  const at = sim.ball.flying ? sim.receivePoint() : { x: q.x + q.vx * 0.3, y: q.y + q.vy * 0.3 };
+  const at = sim.ball.flying || sim.passTo ? sim.receivePoint() : { x: q.x + q.vx * 0.3, y: q.y + q.vy * 0.3 };
   const gl = Math.hypot(at.x, goalY - at.y) || 1;
   const off = CONTAIN + rank;
   const tx = at.x + (-at.x / gl) * off;

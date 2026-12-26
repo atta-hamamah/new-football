@@ -1,0 +1,10 @@
+{
+  "name": "Spot Kick",
+  "short_name": "Spot Kick",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#050914",
+  "theme_color": "#050914",
+  "icons": [{ "src": "icon.png", "sizes": "1024x1024", "type": "image/png" }]
+}

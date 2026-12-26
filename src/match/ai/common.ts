@@ -37,6 +37,8 @@ export interface Brain {
   bx: number;
   by: number;
   bent: boolean;
+  /** How he times it: metres behind the line (see line.ts) he waits for the ball (negative = gambles on going early). */
+  edge: number;
   /** Seconds left of the step the other way that sells the run, and its direction (pitch). */
   feint: number;
   fx: number;
@@ -69,6 +71,7 @@ export function newBrain(): Brain {
     bx: 0,
     by: 0,
     bent: true,
+    edge: 0.4,
     feint: 0,
     fx: 0,
     fy: 0,
@@ -166,7 +169,7 @@ export function laneGap(ax: number, ay: number, bx: number, by: number, ex: numb
 const REACH = 1;
 /** Seconds before a defender starts moving for a pass, and how fast he gets across to it. */
 const READ = 0.28;
-const STEP = 8.6;
+const STEP = 9.2;
 
 /**
  * How clear a ground pass a→b is of a team's players: metres by which the nearest one misses it,
@@ -221,6 +224,30 @@ export function lastLine(sim: MatchSim, team: Team): number {
   return line;
 }
 
+/**
+ * Keeps a player without the ball on the right side of the last defender: as far as the line less `edge`. He moves with it, and
+ * comes back when it has left him behind. Held up at the line he runs along it rather than standing still,
+ * so he is at full stride when the ball is played.
+ */
+export function holdRun(sim: MatchSim, i: number, m: AiMove, edge: number, across = 0): AiMove {
+  const p = sim.players[i];
+  const me = toTeam(p.team, p.x, p.y);
+  const now = toTeam(p.team, p.vx, p.vy);
+  // What he can still run before the line, allowing for the strides it takes to stop.
+  const room = sim.runLine(p.team) - edge - me.y - Math.max(0, now.y) * 0.16;
+  const v = toTeam(p.team, m.vx, m.vy);
+  const most = clamp(room * 4.5, -SPRINT * 0.85, SPRINT);
+  if (v.y <= most) return m;
+  const speed = Math.hypot(v.x, v.y);
+  v.y = most;
+  if (across && speed > WALK) {
+    const side = Math.abs(across) < 0.6 ? 0 : Math.sign(across);
+    v.x = side * Math.min(Math.sqrt(Math.max(0, speed * speed - most * most)), 8.1, Math.abs(across) * 2.5);
+  }
+  const w = toTeam(p.team, v.x, v.y);
+  return { ...m, vx: w.x, vy: w.y };
+}
+
 /** Seconds a player needs to get within reach of a point, given how he is moving now. */
 export function timeTo(p: { x: number; y: number; vx: number; vy: number }, x: number, y: number, speed = SPRINT, reach = 0.9): number {
   // A player already running the other way has to turn first.
@@ -262,7 +289,10 @@ function findChase(sim: MatchSim, team: Team): Chase | null {
   let end = 1.8;
   if (theirs) {
     const q = sim.players[b.passTarget];
-    end = Math.max(0, (Math.hypot(q.x - b.x, q.y - b.y) - 1.4) / PASS_SPEED);
+    // A through ball can be won at its spot too, for as long as it takes the runner to get there.
+    end = sim.passTo
+      ? Math.max(timeTo(q, sim.passTo.x, sim.passTo.y), (dist(b, sim.passTo) / sim.passPace) * 1.6)
+      : Math.max(0, (Math.hypot(q.x - b.x, q.y - b.y) - 1.4) / PASS_SPEED);
   }
   let x = b.x;
   let y = b.y;
@@ -275,6 +305,10 @@ function findChase(sim: MatchSim, team: Team): Chase | null {
       const p = sim.players[i];
       if (sim.noPickup[i] > t) continue;
       if (react + timeTo(p, x, y) <= t + 0.02) return { i, x, y, t };
+    }
+    if (sim.passTo && Math.hypot(sim.passTo.x - x, sim.passTo.y - y) <= Math.hypot(vx, vy) * step) {
+      ({ x, y } = sim.passTo);
+      vx = vy = 0;
     }
     x = clamp(x + vx * step, -HALF_W + 0.5, HALF_W - 0.5);
     y = clamp(y + vy * step, -HALF_L + 0.5, HALF_L - 0.5);

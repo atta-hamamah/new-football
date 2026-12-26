@@ -170,7 +170,9 @@ button {
 .menu-top {
   align-self: stretch;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 6px;
 }
 
 .logo {
@@ -210,17 +212,9 @@ button {
   text-align: center;
 }
 
-.stats {
-  margin-top: 18px;
-}
+/* ---- screen heads ---- */
 
-/* ---- run map ---- */
-
-.map {
-  gap: 12px;
-}
-
-.map-head {
+.head {
   align-self: stretch;
   display: flex;
   align-items: center;
@@ -228,256 +222,15 @@ button {
   gap: 8px;
 }
 
-.map-head h2 {
+.head h2 {
   margin: 0;
   font-size: 16px;
   letter-spacing: 0.14em;
 }
 
-.lives {
-  min-width: 44px;
-  text-align: right;
-}
+/* ---- shootout HUD ---- */
 
-.note {
-  background: rgba(255, 77, 109, 0.15);
-  border: 1px solid rgba(255, 77, 109, 0.4);
-  border-radius: 12px;
-  padding: 8px 12px;
-  margin: 0;
-}
-
-.ladder {
-  list-style: none;
-  margin: 4px 0;
-  padding: 0;
-  width: min(340px, 100%);
-  display: flex;
-  flex-direction: column-reverse;
-  gap: 4px;
-}
-
-.ladder li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  border-radius: 12px;
-  color: var(--muted);
-  font-size: 14px;
-}
-
-.ladder .dot {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-size: 12px;
-  font-weight: 800;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.ladder li.done {
-  color: var(--green);
-}
-
-.ladder li.done .dot {
-  background: rgba(6, 214, 160, 0.2);
-  border-color: var(--green);
-}
-
-.ladder li.current {
-  color: var(--text);
-  font-weight: 800;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-}
-
-.ladder li.current .dot {
-  background: var(--gold);
-  color: #000;
-  border: 0;
-}
-
-.opp-card {
-  width: min(340px, 100%);
-  padding: 14px 16px;
-  border-radius: 18px;
-  background: var(--panel);
-  border: 1px solid color-mix(in srgb, var(--team) 55%, transparent);
-  box-shadow: 0 0 40px color-mix(in srgb, var(--team) 20%, transparent);
-}
-
-.opp-label {
-  font-size: 11px;
-  letter-spacing: 0.16em;
-  color: var(--muted);
-}
-
-.opp-name {
-  font-size: 20px;
-  font-weight: 900;
-  margin: 4px 0 8px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.swatch {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  border-radius: 4px;
-  background: var(--team);
-  box-shadow: 0 0 10px var(--team);
-}
-
-.opp-keeper {
-  font-weight: 800;
-}
-
-.opp-trait {
-  color: var(--muted);
-  font-size: 14px;
-  margin-top: 2px;
-}
-
-.kit {
-  width: min(340px, 100%);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.chip {
-  font-size: 12px;
-  padding: 5px 9px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-#kickoff {
-  width: min(340px, 100%);
-  margin-top: 4px;
-}
-
-/* ---- upgrade pick ---- */
-
-.pick h2,
-.end h2 {
-  margin: 6vh 0 4px;
-  font-size: 26px;
-  font-weight: 900;
-  letter-spacing: 0.04em;
-}
-
-.cards {
-  margin-top: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: min(360px, 100%);
-}
-
-.card {
-  text-align: left;
-  display: grid;
-  grid-template-columns: 54px 1fr;
-  grid-template-areas: 'icon name' 'icon desc' 'icon tag';
-  column-gap: 12px;
-  padding: 14px;
-  border-radius: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: var(--panel);
-  animation: rise 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) both;
-}
-
-.card:nth-child(2) {
-  animation-delay: 0.06s;
-}
-
-.card:nth-child(3) {
-  animation-delay: 0.12s;
-}
-
-@keyframes rise {
-  from {
-    transform: translateY(30px);
-    opacity: 0;
-  }
-}
-
-.card.shoot {
-  border-color: rgba(6, 214, 160, 0.45);
-}
-
-.card.save {
-  border-color: rgba(58, 134, 255, 0.5);
-}
-
-.card.special {
-  border-color: rgba(255, 209, 102, 0.55);
-}
-
-.card.rare {
-  box-shadow: 0 0 30px rgba(255, 209, 102, 0.22);
-}
-
-.card-icon {
-  grid-area: icon;
-  font-size: 34px;
-  display: grid;
-  place-items: center;
-}
-
-.card-name {
-  grid-area: name;
-  font-weight: 900;
-  font-size: 17px;
-}
-
-.card-desc {
-  grid-area: desc;
-  color: var(--muted);
-  font-size: 14px;
-  margin: 2px 0 6px;
-}
-
-.card-tag {
-  grid-area: tag;
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--gold);
-}
-
-/* ---- end ---- */
-
-.end-icon {
-  font-size: 72px;
-  margin-top: 8vh;
-}
-
-.end h2 {
-  margin-top: 6px;
-}
-
-.grid {
-  font-size: 26px;
-  letter-spacing: 4px;
-  margin: 12px 0;
-}
-
-.end .col {
-  margin-top: 18px;
-}
-
-/* ---- in-game HUD ---- */
-
-.hud {
+.pens-hud {
   position: fixed;
   top: 0;
   left: 0;
@@ -657,27 +410,35 @@ button {
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
-/* ---- 7v7 menu ---- */
+/* ---- home ---- */
 
-.match-menu .tagline {
-  margin: 8px 0 18px;
+.home {
+  /* The match behind stays in sight. */
+  background: linear-gradient(90deg, rgba(5, 9, 20, 0.3), rgba(5, 9, 20, 0.8) 62%);
+  backdrop-filter: blur(1.5px);
+  -webkit-backdrop-filter: blur(1.5px);
 }
 
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.home .split > :last-child > .col {
+  width: min(400px, 100%);
+  gap: 11px;
 }
 
-.section-title {
-  font-size: 12px;
-  letter-spacing: 0.16em;
+.or {
+  text-align: center;
+  font-size: 13px;
   color: var(--muted);
-  font-weight: 800;
 }
 
-.section-title.spaced {
-  margin-top: 14px;
+.text-btn {
+  border: 0;
+  padding: 10px 14px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);
 }
 
 .chips {
@@ -882,17 +643,23 @@ button {
     inset 0 -3px 0 rgba(0, 0, 0, 0.12);
 }
 
+/* Four buttons in a diamond, like a console pad. */
 .buttons {
+  --size: 76px;
+  --reach: 142px;
   position: absolute;
-  right: max(18px, env(safe-area-inset-right));
-  bottom: max(18px, env(safe-area-inset-bottom));
-  width: 230px;
-  height: 200px;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  width: calc(var(--size) + var(--reach));
+  height: calc(var(--size) + var(--reach));
   pointer-events: auto;
 }
 
 .act {
+  --tone: #fff;
   position: absolute;
+  width: var(--size);
+  height: var(--size);
   border: 0;
   padding: 0;
   border-radius: 50%;
@@ -903,75 +670,225 @@ button {
   user-select: none;
 }
 
+.act.through {
+  --tone: #4ff7a5;
+  left: calc(var(--reach) / 2);
+  top: 0;
+}
+
+.act.long {
+  --tone: #ff8fd0;
+  right: 0;
+  top: calc(var(--reach) / 2);
+}
+
+.act.shoot {
+  --tone: #ff5d74;
+  left: 0;
+  top: calc(var(--reach) / 2);
+}
+
+.act.pass {
+  --tone: #6fb4ff;
+  left: calc(var(--reach) / 2);
+  bottom: 0;
+}
+
 .act-face {
   position: absolute;
-  inset: 8px;
+  inset: 5px;
   border-radius: 50%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  gap: 1px;
+  color: var(--tone);
+  background: radial-gradient(circle at 35% 25%, rgba(52, 64, 98, 0.88), rgba(12, 17, 34, 0.88) 72%);
+  border: 2px solid color-mix(in srgb, var(--tone) 62%, transparent);
   box-shadow:
-    0 10px 24px rgba(0, 0, 0, 0.4),
-    inset 0 2px 0 rgba(255, 255, 255, 0.35),
-    inset 0 -6px 12px rgba(0, 0, 0, 0.2);
-  transition: transform 0.08s;
+    0 8px 20px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition:
+    transform 0.08s,
+    background 0.08s;
 }
 
 .act svg {
-  width: 34%;
-  height: 34%;
+  width: 40%;
+  height: 40%;
 }
 
 .act-label {
-  font-size: 11px;
+  font-size: 9.5px;
   font-weight: 900;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.05em;
+  color: #fff;
+}
+
+.act .off-ball,
+.defending .act .on-ball {
+  visibility: hidden;
+}
+
+.defending .act .off-ball {
+  visibility: visible;
+}
+
+/* Nothing to do with it until the ball is won. */
+.defending .act.ball-only {
+  opacity: 0.38;
+}
+
+.act.down .act-face {
+  transform: scale(0.91);
+  color: #fff;
+  background: color-mix(in srgb, var(--tone) 78%, #0c1122);
+}
+
+/* A teammate is away: play him in. */
+.act.through.hot .act-face {
+  box-shadow:
+    0 8px 20px rgba(0, 0, 0, 0.42),
+    0 0 22px color-mix(in srgb, var(--tone) 75%, transparent);
+  border-color: var(--tone);
 }
 
 .act-ring {
   position: absolute;
-  inset: 0;
+  inset: -4px;
   border-radius: 50%;
   opacity: 0;
 }
 
-.act.pass {
-  width: 92px;
-  height: 92px;
-  left: 0;
-  top: 0;
-}
-
-.act.pass .act-face {
-  background: radial-gradient(circle at 35% 25%, #4ff7c5, #05a77b 70%);
-}
-
-.act.shoot {
-  width: 128px;
-  height: 128px;
-  right: 0;
-  bottom: 0;
-}
-
-.act.shoot .act-face {
-  background: radial-gradient(circle at 35% 25%, #ff8a9b, #d81b43 70%);
-}
-
 .act.shoot.charging .act-ring {
   opacity: 1;
-  background: conic-gradient(#ffd34d calc(var(--charge) * 100%), rgba(255, 255, 255, 0.12) 0);
-  -webkit-mask: radial-gradient(circle, transparent 57px, #000 58px);
-  mask: radial-gradient(circle, transparent 57px, #000 58px);
+  background: conic-gradient(#ffd34d calc(var(--charge) * 100%), rgba(255, 255, 255, 0.16) 0);
+  -webkit-mask: radial-gradient(closest-side, transparent 84%, #000 86%);
+  mask: radial-gradient(closest-side, transparent 84%, #000 86%);
 }
 
-.act.pass.charging .act-ring {
+.act.shoot.full .act-ring {
+  background: conic-gradient(#ff5a1f 100%, transparent 0);
+  box-shadow: 0 0 30px rgba(255, 90, 31, 0.8);
+  animation: flicker 0.12s infinite alternate;
+}
+
+@keyframes flicker {
+  to {
+    filter: brightness(1.4);
+  }
+}
+
+.controls.diving .buttons {
+  filter: drop-shadow(0 0 18px rgba(198, 255, 0, 0.6));
+}
+
+/* Fever: a flame that fills up, burns when it is ready, and drains while it lasts. */
+.fever-btn {
+  position: absolute;
+  right: max(20px, env(safe-area-inset-right));
+  top: calc(max(8px, env(safe-area-inset-top)) + 38px);
+  width: 66px;
+  height: 66px;
+  border: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: none;
+  color: rgba(255, 255, 255, 0.55);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.fever-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(#ff8a1f calc(var(--fill, 0) * 100%), rgba(255, 255, 255, 0.14) 0);
+  -webkit-mask: radial-gradient(closest-side, transparent 83%, #000 85%);
+  mask: radial-gradient(closest-side, transparent 83%, #000 85%);
+}
+
+.fever-face {
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(12, 17, 34, 0.72);
+}
+
+.fever-face svg {
+  width: 44%;
+  height: 44%;
+}
+
+.fever-face b {
+  font-size: 8px;
+  letter-spacing: 0.06em;
+}
+
+.fever-btn.ready,
+.fever-btn.on {
+  color: #fff;
+}
+
+.fever-btn.ready .fever-face,
+.fever-btn.on .fever-face {
+  background: radial-gradient(circle at 50% 75%, #ffd34d, #ff5a00 60%, #b81800);
+  box-shadow: 0 0 26px rgba(255, 106, 0, 0.85);
+}
+
+/* Only the flame moves: the button itself holds still under the thumb. */
+.fever-btn.ready .fever-face {
+  animation: burn 0.7s ease-in-out infinite alternate;
+}
+
+.fever-btn.ready .fever-ring {
+  background: #ffd34d;
+}
+
+@keyframes burn {
+  to {
+    transform: scale(1.1);
+    filter: brightness(1.2);
+  }
+}
+
+/* The edges of the screen burn: gold for us, red for them. */
+.fever-glow {
+  position: fixed;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none !important;
+  transition: opacity 0.25s;
+}
+
+.fever-glow.ours {
   opacity: 1;
-  background: conic-gradient(#4ff7c5 calc(var(--charge) * 100%), rgba(255, 255, 255, 0.12) 0);
-  -webkit-mask: radial-gradient(circle, transparent 41px, #000 42px);
-  mask: radial-gradient(circle, transparent 41px, #000 42px);
+  box-shadow:
+    inset 0 0 90px rgba(255, 138, 31, 0.6),
+    inset 0 0 24px rgba(255, 211, 77, 0.75);
+  animation: blink 0.8s ease-in-out infinite;
+}
+
+.fever-glow.theirs {
+  opacity: 1;
+  box-shadow: inset 0 0 90px rgba(255, 45, 70, 0.62);
+  animation: blink 0.8s ease-in-out infinite;
+}
+
+.mfire {
+  font-size: 13px;
+  opacity: 0;
+  width: 0;
+}
+
+.mfire.on {
+  opacity: 1;
+  width: auto;
 }
 
 .kick-hint {
@@ -988,32 +905,6 @@ button {
   white-space: nowrap;
   pointer-events: none;
   animation: blink 1.2s ease-in-out infinite;
-}
-
-.act.pass.full .act-ring {
-  background: conic-gradient(#d6fff3 100%, transparent 0);
-  box-shadow: 0 0 26px rgba(79, 247, 197, 0.85);
-}
-
-.act.shoot.full .act-ring {
-  background: conic-gradient(#ff5a1f 100%, transparent 0);
-  box-shadow: 0 0 30px rgba(255, 90, 31, 0.8);
-  animation: flicker 0.12s infinite alternate;
-}
-
-@keyframes flicker {
-  to {
-    filter: brightness(1.4);
-  }
-}
-
-.act.down .act-face {
-  transform: scale(0.9);
-  filter: brightness(1.15);
-}
-
-.controls.diving .buttons {
-  filter: drop-shadow(0 0 18px rgba(198, 255, 0, 0.6));
 }
 
 .dive-hint {
@@ -1071,6 +962,13 @@ button {
   margin: 6px 0;
 }
 
+.ft-pens {
+  margin: -2px 0 6px;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--gold);
+}
+
 .end-panel p {
   font-weight: 800;
   font-size: 20px;
@@ -1078,6 +976,11 @@ button {
 }
 
 /* ---- match HUD extras ---- */
+
+/* Penalties have their own scoreboard. */
+.match-hud.pens > :not(#pause) {
+  display: none;
+}
 
 .mcentre {
   display: flex;
@@ -1329,7 +1232,7 @@ button {
     0 0 0 1px rgba(255, 255, 255, 0.14);
 }
 
-.board {
+.tac-board {
   display: block;
   width: 100%;
   height: auto;
@@ -1609,22 +1512,7 @@ button {
     font-size: 17px;
   }
 
-  .map .ladder {
-    flex-direction: column-reverse;
-    gap: 2px;
-  }
-
-  .ladder li {
-    padding: 3px 10px;
-    font-size: 13px;
-  }
-
-  .ladder .dot {
-    width: 22px;
-    height: 22px;
-  }
-
-  .map-head,
+  .head,
   .menu-top {
     position: absolute;
     top: max(10px, env(safe-area-inset-top));
@@ -1633,46 +1521,20 @@ button {
     width: auto;
   }
 
-  .map,
-  .pick,
-  .end,
   .lobby,
-  .match-menu {
+  .how-to,
+  .home {
     padding-top: 60px;
   }
 
-  .cards {
-    flex-direction: row;
-    width: min(980px, 100%);
-    margin-top: 8px;
-  }
-
-  .card {
-    flex: 1;
-    grid-template-columns: 1fr;
-    grid-template-areas: 'icon' 'name' 'desc' 'tag';
-    text-align: center;
-    justify-items: center;
-  }
-
-  .pick h2,
-  .end h2 {
-    margin-top: 0;
-  }
-
-  .end-icon {
-    margin-top: 0;
-    font-size: 56px;
-  }
-
   .howto {
-    margin-top: 16px;
+    margin-top: 0;
     width: min(1000px, 100%);
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 24px;
-    font-size: 11.5px;
-    line-height: 1.35;
+    gap: 14px 30px;
+    font-size: 13px;
+    line-height: 1.4;
   }
 
   .teams {
@@ -1699,6 +1561,14 @@ button {
     color: var(--text);
     font-weight: 800;
     text-align: center;
+  }
+
+  #rotate small {
+    padding: 9px 18px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    font-size: 13px;
+    color: var(--muted);
   }
 
   #rotate .phone {

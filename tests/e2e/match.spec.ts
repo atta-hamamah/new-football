@@ -16,9 +16,68 @@ const view = (page: Page) => page.evaluate(() => (window as unknown as { __match
 
 async function openMatchMenu(page: Page) {
   await page.goto('/?speed=1');
-  await page.click('#play-match');
   await expect(page.locator('#play-cpu')).toBeVisible();
 }
+
+test('home is all about the match: no other modes, and how to play is a tap away', async ({ page }) => {
+  await page.goto('/?speed=1');
+  await expect(page.locator('#play-cpu')).toBeVisible();
+  await expect(page.locator('#play-run, #play-daily')).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/home.png' });
+  await page.click('#how-to');
+  await expect(page.locator('.howto')).toContainText('Penalties');
+  await page.screenshot({ path: 'test-results/how-to.png' });
+  await page.click('#back');
+  await expect(page.locator('#play-cpu')).toBeVisible();
+});
+
+/** Ends the match right now with the score level. */
+const drawNow = (page: Page) =>
+  page.evaluate(() => {
+    const { sim } = (window as unknown as { __match: { session: { sim: { state: string; clock: number; score: number[] } } } }).__match
+      .session;
+    sim.score[1] = sim.score[0];
+    sim.state = 'play';
+    sim.clock = 0.02;
+  });
+const turn = (page: Page) => page.evaluate(() => (window as unknown as { __match: { penaltyTurn: string | null } }).__match.penaltyTurn);
+
+test('a draw goes to penalties, played with a finger, and somebody wins', async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.goto('/?speed=3');
+  await page.click('#play-cpu');
+  await expect(page.locator('.mboard')).toBeVisible();
+  await drawNow(page);
+  await expect(page.locator('.pens-hud .board')).toBeVisible();
+  await expect(page.locator('.act.pass')).toBeHidden();
+  let took = 0;
+  let saved = 0;
+  for (let k = 0; k < 900 && !(await page.locator('.end-panel').isVisible()); k++) {
+    const t = await turn(page);
+    if (t === 'aim') {
+      const dir = took++ % 2 ? 1 : -1;
+      await page.mouse.move(420, 300);
+      await page.mouse.down();
+      await page.mouse.move(420 + dir * 90, 285, { steps: 5 });
+      if (took === 1) await page.screenshot({ path: 'test-results/penalty-aim.png' });
+      await page.waitForTimeout(350);
+      await page.mouse.up();
+    } else if (t === 'save') {
+      if (saved++ === 0) await page.screenshot({ path: 'test-results/penalty-save.png' });
+      await page.keyboard.press(saved % 2 ? 'a' : 'd');
+    }
+    await page.waitForTimeout(80);
+  }
+  expect(took).toBeGreaterThan(2);
+  expect(saved).toBeGreaterThan(1);
+  await expect(page.locator('.end-panel .ft-pens')).toContainText('on penalties');
+  await expect(page.locator('.end-panel p')).toHaveText(/YOU (WIN!|LOSE)/);
+  await page.screenshot({ path: 'test-results/penalty-end.png' });
+  // A rematch starts on the pitch again.
+  await page.click('#rematch');
+  await expect(page.locator('.pens-hud')).toHaveCount(0);
+  await expect(page.locator('.act.pass')).toBeVisible();
+});
 
 test('tactics: three layers are set up before kick-off and remembered', async ({ page }) => {
   await openMatchMenu(page);
@@ -37,7 +96,6 @@ test('tactics: three layers are set up before kick-off and remembered', async ({
   await expect(page.locator('#edit-tactics b')).toHaveText(name!);
 
   await page.reload();
-  await page.click('#play-match');
   await page.click('#play-cpu');
   await expect.poll(async () => (await view(page))?.tactics[0]).toEqual({ style: 'possession', attack: 'wings', defence: 'man' });
   await expect(page.locator('#plan-pill')).toHaveText(name!);
@@ -90,6 +148,73 @@ test('vs computer: kick off, move, pass, clock runs', async ({ page }) => {
   await page.keyboard.press('Escape');
   await page.click('#quit');
   await expect(page.locator('#play-cpu')).toBeVisible();
+});
+
+test('four equal buttons in a diamond, all under the thumb', async ({ page }) => {
+  await openMatchMenu(page);
+  await page.click('#play-cpu');
+  await expect(page.locator('.buttons .act')).toHaveCount(4);
+  const box = async (a: string) => (await page.locator(`.act.${a}`).boundingBox())!;
+  const [pass, shoot, long, through] = [await box('pass'), await box('shoot'), await box('long'), await box('through')];
+  for (const b of [pass, shoot, long, through]) {
+    expect(b.width).toBe(pass.width);
+    expect(b.width).toBeLessThan(92);
+    expect(b.x + b.width).toBeLessThanOrEqual(844);
+    expect(b.y + b.height).toBeLessThanOrEqual(390);
+  }
+  // Pass at the bottom, shoot on the left, long on the right, through on top.
+  expect(pass.y).toBeGreaterThan(shoot.y);
+  expect(shoot.x).toBeLessThan(pass.x);
+  expect(long.x).toBeGreaterThan(pass.x);
+  expect(through.y).toBeLessThan(long.y);
+  // A finger on PASS kicks off.
+  await expect
+    .poll(
+      async () => {
+        await page.locator('.act.pass').tap();
+        return (await view(page))?.state;
+      },
+      { timeout: 15_000 },
+    )
+    .toBe('play');
+  // On a touch screen the browser's bars are gone.
+  expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+
+  // They have the ball: the buttons say what they do now.
+  await page.evaluate(() => {
+    const m = (window as unknown as { __match: { session: { paused: boolean; sim: { state: string; ball: object; players: object[] } } } })
+      .__match;
+    const { sim } = m.session;
+    sim.state = 'play';
+    Object.assign(sim.players[13], { x: 6, y: 4, protect: 9 });
+    Object.assign(sim.ball, { owner: 13, lastTouch: 13, passTarget: -1 });
+    m.session.paused = true;
+  });
+  await expect(page.locator('.act.pass .off-ball')).toBeVisible();
+  await expect(page.locator('.act.pass .off-ball')).toHaveText('SWITCH');
+  await expect(page.locator('.act.shoot .off-ball')).toHaveText('CHASE');
+  await expect(page.locator('.act.shoot .on-ball')).toBeHidden();
+  await page.screenshot({ path: 'test-results/match-defending-buttons.png' });
+});
+
+test('fever: the flame fills up, burns when it is ready, and a tap sets the team on fire', async ({ page }) => {
+  await openMatchMenu(page);
+  await page.click('#play-cpu');
+  const fever = page.locator('#fever');
+  await expect(fever).toBeVisible();
+  await expect(fever).not.toHaveClass(/ready/);
+  await page.evaluate(() => {
+    const { sim } = (window as unknown as { __match: { session: { sim: { state: string; fever: { meter: number[] } } } } }).__match.session;
+    sim.state = 'play';
+    sim.fever.meter[0] = 1;
+  });
+  await expect(fever).toHaveClass(/ready/);
+  // The quickest of taps counts, even on a slow screen.
+  await fever.tap();
+  await expect(fever).toHaveClass(/on/);
+  await expect(page.locator('.fever-glow')).toHaveClass(/ours/);
+  await page.screenshot({ path: 'test-results/match-fever.png' });
+  await expect(page.locator('.fever-glow')).not.toHaveClass(/ours/, { timeout: 25_000 });
 });
 
 test('Wi-Fi: one phone hosts, another joins, both play the same match', async ({ browser }) => {
@@ -182,6 +307,37 @@ test('Wi-Fi: one phone hosts, another joins, both play the same match', async ({
   await expect.poll(async () => (await view(hostPage))!.tactics[1]).toEqual(want);
   await expect.poll(async () => (await view(joinPage))!.tactics[1]).toEqual(want);
   await joinPage.click('#resume');
+
+  // Sam sets off red's fever: his screen burns gold, the host's red.
+  await hostPage.evaluate(() => {
+    const { sim } = (window as unknown as { __match: { session: { sim: { state: string; fever: { meter: number[] } } } } }).__match.session;
+    sim.state = 'play';
+    sim.fever.meter[1] = 1;
+  });
+  await expect(joinPage.locator('#fever')).toHaveClass(/ready/);
+  await expect(hostPage.locator('.mfire')).toHaveClass(/on/);
+  await joinPage.locator('#fever').tap();
+  await expect(joinPage.locator('.fever-glow')).toHaveClass(/ours/);
+  await expect(hostPage.locator('.fever-glow')).toHaveClass(/theirs/);
+
+  // Level at full time: penalties on both screens, one shooting while the other keeps goal.
+  await drawNow(hostPage);
+  await expect(hostPage.locator('.pens-hud .board')).toBeVisible();
+  await expect(joinPage.locator('.pens-hud .board')).toBeVisible();
+  const hints = [hostPage, joinPage].map((p) => p.locator('.hint'));
+  await expect
+    .poll(
+      async () => (await Promise.all(hints.map((x) => x.textContent()))).map((x) => /Drag to aim/.test(x ?? '')).filter(Boolean).length,
+      { timeout: 20_000 },
+    )
+    .toBe(1);
+  await expect
+    .poll(
+      async () => (await Promise.all(hints.map((x) => x.textContent()))).map((x) => /swipe to dive/.test(x ?? '')).filter(Boolean).length,
+      { timeout: 20_000 },
+    )
+    .toBe(1);
+  await joinPage.screenshot({ path: 'test-results/penalty-wifi.png' });
 
   // Host quits: the joiner is told.
   await hostPage.click('#pause');

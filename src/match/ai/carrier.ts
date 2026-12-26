@@ -3,6 +3,7 @@
 import type { MatchSim } from '../sim';
 import { DRIBBLE_MULT, SPRINT, toTeam, WALK } from '../sim';
 import { DT, HALF_L, HALF_W, shotArea, type Team } from '../types';
+import { throughBallFor } from '../passing';
 import { bestPass, clearance, onTheBreak, shapeOf } from './attack';
 import { type AiMove, clamp, laneGap, nearestOpponent, skillOf } from './common';
 
@@ -69,14 +70,30 @@ export function carrierThink(sim: MatchSim, i: number): AiMove {
     let sight = 9;
     const gy = toTeam(team, 0, HALF_L).y;
     for (const e of sim.players) if (e.team !== team && e.role !== 0) sight = Math.min(sight, laneGap(p.x, p.y, 0, gy, e.x, e.y));
-    const range = area === 'long' && pt.y > HALF_L - 17 && Math.abs(pt.x) < 10 && near.d > 1.9;
-    if (range && post !== null && sim.rng.chance(sight > 1.4 ? 0.4 : 0.12)) {
+    // (In fever nothing gets in the way of a shot, so from further out and without waiting for a sight of it.)
+    const hot = sim.fever.on(team);
+    const range = area === 'long' && pt.y > HALF_L - (hot ? 24 : 19) && Math.abs(pt.x) < (hot ? 15 : 12) && near.d > 1.6;
+    if (range && post !== null && sim.rng.chance(hot || sight > 1.4 ? 0.65 : 0.25)) {
       sim.shoot(i, post, sim.rng.chance(0.4), 0.7 + sim.rng.next() * 0.3);
+      return { vx: 0, vy: 0 };
+    }
+    // Someone on the shoulder of the last man and a gap to play him into: slip it through.
+    const slip = throughBallFor(sim.players, i, 0, 0, (j) => sim.isRunning(j));
+    if (
+      slip.to >= 0 &&
+      sim.isRunning(slip.to) &&
+      slip.race > 0.35 &&
+      slip.lane > 1.4 &&
+      toTeam(team, slip.x, slip.y).y > pt.y + 5 &&
+      sim.rng.chance([0.2, 0.35, 0.5][skill] + tac.through * 0.08)
+    ) {
+      sim.through(i, 0, 0);
       return { vx: 0, vy: 0 };
     }
     // Closed down: play it while it is on. Otherwise only when it is worth more than carrying on.
     const pressed = near.d < 3 || (closing > 3 && near.d < 3 + closing * 0.3);
-    const on = pass.lofted || pass.clear > 0;
+    // Near their box a pass has to be a safe one: better to keep it or hit it than give it away there.
+    const on = pass.lofted || pass.clear > (pt.y > HALF_L - 20 ? 0.45 : 0);
     const eager = tac.passEager + 0.8 + sim.rng.next() * 3 - (pt.y < -8 ? 1 : 0);
     if (pass.j >= 0 && ((pressed && on && pass.score > (pt.y < -HALF_L + 17 ? 0.5 : -1.5)) || pass.score > eager)) {
       sim.pass(i, 0, 0, pass.j, pass.lofted);

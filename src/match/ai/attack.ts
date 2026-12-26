@@ -7,6 +7,7 @@
 // and is a flat-out sprint, timed for when the ball can actually be played.
 
 import type { MatchSim } from '../sim';
+import { runLine } from '../line';
 import { PASS_SPEED, SPRINT, toTeam, WALK } from '../sim';
 import { type AttackShape, attackShape, DEFENCES, type Job } from '../tactics';
 import { DT, HALF_L, HALF_W, PLAYERS_PER_TEAM, type Team } from '../types';
@@ -21,6 +22,7 @@ import {
   type Pt,
   type RunKind,
   seek,
+  holdRun,
   type TeamPlan,
 } from './common';
 
@@ -34,6 +36,9 @@ export function onTheBreak(sim: MatchSim, team: Team): boolean {
   const plan = sim.plans[team];
   return plan.attacking && plan.won && (sim.tick - plan.turn) * DT < DEFENCES[sim.tactics[team].defence].counter;
 }
+
+/** How far a player off the ball stays behind the line he plays along (m): room for it to move without leaving him past it. */
+const SHY = 1;
 
 export interface PassOption {
   j: number;
@@ -104,7 +109,7 @@ export function bestPass(sim: MatchSim, i: number): PassOption {
     if (score > best.score) best = { j, score, lofted: false, clear };
     // Over the top.
     const cross = wide && lt.y > HALF_L - 14 && Math.abs(lt.x) < 9 && d > 8;
-    if ((cross || (overTop && clear < 0.6 && d > 13 && gain > 6)) && d < 36) {
+    if ((cross || (overTop && clear < 0.6 && d > 13 && gain > 6)) && d < 40) {
       const ft = 0.75 + d * 0.016;
       const land = at(ft);
       // It hangs in the air long enough for everyone near it to get there: what counts is who wins the race.
@@ -183,8 +188,8 @@ function anchorFor(role: number, job: Job, h: Pt, c: number, line: number, opps:
     for (const o of opps) if (o.y < y + 2 && Math.abs(o.x - x) < 9) y = Math.min(y, o.y - 2.5);
     y = Math.max(y, -HALF_L + 7);
   } else {
-    // Level with their last defender until it is time to run in behind.
-    y = Math.min(y, line + 0.5);
+    // On the shoulder of their last defender until it is time to run in behind.
+    y = Math.min(y, line - SHY);
   }
   return { x, y: clamp(y, -HALF_L + 5, HALF_L - 5) };
 }
@@ -194,8 +199,8 @@ const BOX_SPOT: (((h: Pt) => Pt) | null)[] = [
   null,
   null,
   null,
-  (h) => (h.x < -4 ? { x: -13, y: Math.min(h.y + 3, HALF_L - 6) } : { x: -4, y: HALF_L - 6.5 }),
-  (h) => (h.x > 4 ? { x: 13, y: Math.min(h.y + 3, HALF_L - 6) } : { x: 4, y: HALF_L - 6.5 }),
+  (h) => (h.x < -4 ? { x: -15, y: Math.min(h.y + 3, HALF_L - 6) } : { x: -4, y: HALF_L - 6.5 }),
+  (h) => (h.x > 4 ? { x: 15, y: Math.min(h.y + 3, HALF_L - 6) } : { x: 4, y: HALF_L - 6.5 }),
   (h) => ({ x: clamp(h.x * 0.3, -4, 4), y: HALF_L - 5.5 }),
   (h) => ({ x: clamp(h.x * 0.4, -6, 6), y: HALF_L - 12 }),
 ];
@@ -238,7 +243,7 @@ function spotScore(w: SpotWorld, job: Job, anchor: Pt, me: Pt, prev: Pt, c: Pt):
   const angle = Math.atan2(c.x - h.x, c.y - h.y);
   for (const t of w.taken) {
     const d = dist(t, c);
-    if (d < tac.space) s -= (tac.space - d) ** 2 * 0.22;
+    if (d < tac.space) s -= (tac.space - d) ** 2 * 0.2;
     if (t === h || !w.hasHub) continue;
     const da2 = Math.abs(Math.atan2(t.x - h.x, t.y - h.y) - angle);
     const turn = Math.min(da2, Math.PI * 2 - da2);
@@ -258,7 +263,7 @@ function spotScore(w: SpotWorld, job: Job, anchor: Pt, me: Pt, prev: Pt, c: Pt):
 }
 
 function bestSpot(w: SpotWorld, job: Job, anchor: Pt, me: Pt, prev: Pt): Pt {
-  const yMax = job.rest ? anchor.y + 1.5 : Math.min(job.top, w.line + 0.5);
+  const yMax = job.rest ? anchor.y + 1.5 : Math.min(job.top, w.line - SHY);
   const cands: Pt[] = [anchor, prev];
   for (const r of [job.roam * 0.5, job.roam]) for (const u of RING) cands.push({ x: anchor.x + u.x * r, y: anchor.y + u.y * r });
   let best = anchor;
@@ -289,7 +294,9 @@ function startRun(sim: MatchSim, i: number, kind: RunKind, me: Pt, to: Pt, bend:
   const way = bend ? dist(me, bend) + dist(bend, to) : dist(me, to);
   br.feint = feint;
   br.run = Math.min(2.6, way / SPRINT + 0.4) + feint;
-  br.cd = br.run + 1.8 + sim.rng.next() * 1.8;
+  // Most wait on the shoulder; now and then someone gambles on going a stride early.
+  br.edge = sim.rng.chance(0.35) ? -1.6 : 0;
+  br.cd = br.run + 1 + sim.rng.next() * 1.4;
   if (feint > 0) {
     // The step the other way, back towards where he came from and a little across.
     const d = dist(me, to) || 1;
@@ -299,8 +306,8 @@ function startRun(sim: MatchSim, i: number, kind: RunKind, me: Pt, to: Pt, bend:
   }
 }
 
-/** The channel in behind with the most room: between two defenders rather than at one. */
-function behindTarget(job: Job, me: Pt, line: number, opps: Pt[], h: Pt): Pt {
+/** The channel in behind with the most room: between two defenders rather than at one, and not where a teammate is already going. */
+function behindTarget(job: Job, me: Pt, line: number, opps: Pt[], h: Pt, others: Pt[]): Pt {
   const y = Math.min(HALF_L - 5, job.top + 3, line + 5 + 4 * job.runs);
   let best = me.x;
   let bestS = -Infinity;
@@ -310,7 +317,8 @@ function behindTarget(job: Job, me: Pt, line: number, opps: Pt[], h: Pt): Pt {
     for (const o of opps) open = Math.min(open, Math.hypot(o.x - x, o.y - y));
     let lane = 4;
     for (const o of opps) lane = Math.min(lane, laneGap(h.x, h.y, x, y, o.x, o.y));
-    const s = open + lane - Math.abs(x - me.x) * 0.25 - Math.abs(x) * 0.12;
+    let s = open + lane - Math.abs(x - me.x) * 0.25 - Math.abs(x) * 0.12;
+    for (const o of others) s -= Math.max(0, 10 - Math.hypot(o.x - x, o.y - y)) * 0.9;
     if (s > bestS) {
       bestS = s;
       best = x;
@@ -344,7 +352,8 @@ export function runMove(sim: MatchSim, i: number): AiMove {
   const d = Math.hypot(br.rx - me.x, br.ry - me.y);
   if (br.bent && d < 0.8) br.run = 0;
   const a = br.bent ? toTeam(p.team, br.rx, br.ry) : toTeam(p.team, br.bx, br.by);
-  return seek(p.x, p.y, a.x, a.y, SPRINT, br.bent ? 0.8 : 0.1);
+  // Up to the line at full speed and along it, until the ball is played: then he is away (see aiThink).
+  return holdRun(sim, i, seek(p.x, p.y, a.x, a.y, SPRINT, br.bent ? 0.8 : 0.1), br.edge, br.rx - me.x);
 }
 
 // --- the plan -----------------------------------------------------------------------------------------
@@ -369,8 +378,10 @@ export function planAttack(sim: MatchSim, team: Team, plan: TeamPlan): void {
     if (q.role === 0) keeper = o;
     else opps.push(o);
   }
-  // The line to beat (the ball, once it is past them all).
-  const line = Math.min(Math.max(lastLine(sim, team), h.y), HALF_L - 5);
+  // The line they play along: level with it is as far as anyone goes before the ball is played. With a pass on its way
+  // it is where the ball will be when the next one can be.
+  const next = b.owner < 0 && hp ? toTeam(team, hp.x, hp.y).y : -HALF_L;
+  const line = Math.min(Math.max(runLine(P, team, b.y), next), HALF_L - 4);
   let pressure = 99;
   for (const o of opps) pressure = Math.min(pressure, dist(o, h));
   // A run is only worth making when the man on the ball can play it: facing forward, and for the
@@ -428,7 +439,7 @@ export function planAttack(sim: MatchSim, team: Team, plan: TeamPlan): void {
 
   // The overlap: a wide man on the ball is passed on the outside by the defender behind him
   // (on the inside when he is hugging the line).
-  if (hp && hub !== base + 1 && hub !== base + 2 && Math.abs(h.x) > 7 && h.y > -16 && h.y < HALF_L - 9 && !backUp && running <= runners) {
+  if (hp && hub !== base + 1 && hub !== base + 2 && Math.abs(h.x) > 7 && h.y > -18 && h.y < HALF_L - 9 && !backUp && running <= runners) {
     const s = Math.sign(h.x);
     const r = s < 0 ? 1 : 2;
     const me = at(r);
@@ -455,7 +466,7 @@ export function planAttack(sim: MatchSim, team: Team, plan: TeamPlan): void {
   // Under pressure two come short to help: always a way out. The middle and the back before the wingers,
   // who keep the pitch wide, and the 7 only when dropping off is his job.
   const help: number[] = [];
-  if (hp && pressure < 3.2 && h.y < HALF_L - 12) {
+  if (hp && pressure < 2.6 && h.y < HALF_L - 12) {
     const stay = (r: number) => (r === 5 ? tac.plan.drop <= 0.5 : (r === 3 || r === 4) && tac.plan.id === 'wings');
     const far = (r: number) => dist(at(r), h) + (r === 3 || r === 4 ? 7 : 0);
     help.push(
@@ -479,9 +490,14 @@ export function planAttack(sim: MatchSim, team: Team, plan: TeamPlan): void {
     if (br.run <= 0 && br.cd <= 0 && job.runs > 0 && q.stun <= 0 && running < runners && !help.includes(role)) {
       const room = line < HALF_L - 8 && me.y > line - 9;
       const third = coming && me.y > h.y - 3 && rng.chance(tac.plan.third * job.runs * 0.5);
-      const go = room && ((free && rng.chance(job.runs * (breaking ? 0.6 : 0.3))) || third);
+      const go = room && ((free && rng.chance(job.runs * (breaking ? 0.7 : 0.4))) || third);
       if (go) {
-        const to = behindTarget(job, me, line, opps, h);
+        const others: Pt[] = [];
+        for (let r = 1; r < PLAYERS_PER_TEAM; r++) {
+          const o = sim.brain[base + r];
+          if (r !== role && o.run > 0) others.push({ x: o.rx, y: o.ry });
+        }
+        const to = behindTarget(job, me, line, opps, h, others);
         startRun(sim, i, third ? 'third' : 'behind', me, to, bendFor(me, to, opps), breaking || third ? 0 : 0.26);
         running++;
       }
@@ -494,18 +510,23 @@ export function planAttack(sim: MatchSim, team: Team, plan: TeamPlan): void {
       continue;
     }
     let anchor = anchorFor(role, job, h, c, line, opps);
-    if (breaking && !job.rest) anchor.y = Math.min(anchor.y + 6, line + 0.5, HALF_L - 6);
+    if (breaking && !job.rest) anchor.y = Math.min(anchor.y + 6, line - SHY, HALF_L - 6);
     if (help.includes(role)) {
       const d = dist(anchor, h) || 1;
-      const k = Math.min(1, (help[0] === role ? 8 : 10.5) / d);
+      const k = Math.min(1, (help[0] === role ? 9.5 : 13) / d);
       anchor = { x: h.x + (anchor.x - h.x) * k, y: h.y + (anchor.y - h.y) * k };
     }
     const spot = bestSpot(w, job, anchor, me, toTeam(team, plan.spot[role].x, plan.spot[role].y));
     w.taken.push(spot);
     plan.spot[role] = toTeam(team, spot.x, spot.y);
+    // Left beyond the line: back behind it, quickly, ready to go again.
+    if (!job.rest && me.y > line - 0.2) {
+      plan.speed[role] = SPRINT * 0.85;
+      continue;
+    }
     // Change of pace: sprint when it matters, stride across the pitch, stroll into a yard of space.
     const d = dist(spot, me);
-    plan.speed[role] = d > 12 || (breaking && d > 5) ? SPRINT * 0.92 : d > 4 || help.includes(role) ? 7.6 : WALK * 0.8;
+    plan.speed[role] = d > 12 || (breaking && d > 5) ? SPRINT * 0.92 : d > 4 || help.includes(role) ? 8.2 : WALK * 0.8;
   }
 
   // Calling for it: whoever has worked himself free for the man on the ball shouts.

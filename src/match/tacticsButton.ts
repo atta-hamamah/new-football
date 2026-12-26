@@ -4,7 +4,7 @@
 import { sfx } from '../ui/audio';
 import { h, root } from '../ui/dom';
 import { save, store } from '../ui/save';
-import { KITS } from './matchMode';
+import { KITS } from './kits';
 import { type PauseMenu, pauseMenu } from './pauseMenu';
 import { identityOf, parseTactics, type TeamTactics } from './tactics';
 import type { Team } from './types';

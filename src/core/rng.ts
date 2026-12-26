@@ -43,16 +43,6 @@ export class Rng {
   }
 }
 
-/** Hashes a string to a 32-bit seed (FNV-1a). */
-export function hashSeed(s: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0;
-}
-
 /** Standard normal sample (Box-Muller). */
 export function gaussian(rng: Rng): number {
   const u = Math.max(1e-12, rng.next());
@@ -70,16 +60,4 @@ export function weightedIndex(rng: Rng, weights: readonly number[]): number {
     if (r < 0) return i;
   }
   return weights.length - 1;
-}
-
-export function pick<T>(rng: Rng, items: readonly T[]): T {
-  return items[rng.int(0, items.length - 1)];
-}
-
-export function shuffle<T>(rng: Rng, items: T[]): T[] {
-  for (let i = items.length - 1; i > 0; i--) {
-    const j = rng.int(0, i);
-    [items[i], items[j]] = [items[j], items[i]];
-  }
-  return items;
 }

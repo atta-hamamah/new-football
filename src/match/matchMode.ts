@@ -1,23 +1,22 @@
 // The 7v7 match screen: drives a Session, draws it, plays sounds, shows the HUD.
 
+import { Container } from 'pixi.js';
 import type { Scene, Stage } from '../render/app';
-import { MatchScene, type TeamKit } from '../render/matchScene';
+import { MatchScene, type PassAim } from '../render/matchScene';
+import { ShootoutScreen } from '../shootout/screen';
 import { haptic, sfx } from '../ui/audio';
 import { banner, h, hex, root } from '../ui/dom';
 import { save, store } from '../ui/save';
 import { Controls } from './controls';
+import { KITS } from './kits';
+import { FEVER_TIME } from './fever';
 import { MatchStats } from './matchStats';
-import { passTargetFor } from './passing';
+import { passTargetFor, throughBallFor, throughIsOn } from './passing';
 import { type PauseMenu, pauseMenu } from './pauseMenu';
 import type { Session } from './session';
 import { ATTACKS, DEFENCES, identityOf, parseTactics, TACTICS, type TeamTactics } from './tactics';
 import { type CallKind, FIREBALL, type Input, type MatchEvent, type Team } from './types';
 import type { ViewState } from './view';
-
-export const KITS: [TeamKit, TeamKit] = [
-  { color: 0x2f6bff, trim: 0xffffff, shorts: 0x0d1b4d, keeper: 0xffc21a },
-  { color: 0xe8364b, trim: 0x1a1a1a, shorts: 0xffffff, keeper: 0x7cff4f },
-];
 
 /** What is shouted over a player, and in which colour (null: nothing). */
 const CALLS: Record<CallKind, { text: string; color: number }> = {
@@ -51,10 +50,15 @@ interface HudEls {
   flow: HTMLElement;
   move: HTMLElement;
   note: HTMLElement;
+  /** A flame by their name when their fever is ready. */
+  theirs: HTMLElement;
 }
 
 export class MatchMode implements Scene {
+  readonly root = new Container();
   readonly scene: MatchScene;
+  /** Penalties after a draw, once it comes to that. */
+  private pens: ShootoutScreen | null = null;
   private readonly controls: Controls;
   private readonly hud: HTMLElement;
   private hudEls: HudEls | null = null;
@@ -69,6 +73,7 @@ export class MatchMode implements Scene {
   private quitting = false;
   private endPanel: HTMLElement | null = null;
   private menu: PauseMenu | null = null;
+  private readonly glow = h('div', { class: 'fever-glow' });
 
   constructor(
     private readonly stage: Stage,
@@ -76,11 +81,12 @@ export class MatchMode implements Scene {
     private readonly exit: () => void,
   ) {
     this.scene = new MatchScene(session.myTeam, KITS);
+    this.root.addChild(this.scene.root);
     this.scene.mySlot = session.mySlot;
     this.scene.names = session.names;
     this.controls = new Controls(session.myTeam === 0 ? 1 : -1);
     this.hud = h('div', { class: 'match-hud' });
-    root().append(this.controls.el, this.hud);
+    root().append(this.glow, this.controls.el, this.hud);
     window.addEventListener('keydown', this.onKey);
     sfx.ambience(true);
   }
@@ -124,14 +130,16 @@ export class MatchMode implements Scene {
     this.scene.showShape();
   }
 
-  get root() {
-    return this.scene.root;
-  }
-
   update(dt: number): void {
-    const input = this.controls.read();
+    const input = this.pens ? this.pens.read() : this.controls.read();
     const { view, events } = this.session.update(dt, input);
-    if (view) {
+    if (view) this.penalties(view);
+    if (view?.shootout && this.pens) {
+      for (const e of events) this.onEvent(e, view);
+      this.pens.update(view.shootout, this.session.paused ? 0 : dt);
+      if (view.state === 'ended' && !this.endShown) this.showEnd(view);
+      this.lastView = view;
+    } else if (view) {
       this.scene.view = view;
       this.scene.passAim = this.aim(view, input);
       this.follow(view, events, this.session.paused ? 0 : dt);
@@ -143,7 +151,10 @@ export class MatchMode implements Scene {
       const mine = view.players.find((p) => p.human === this.session.mySlot);
       const charge = mine ? mine.charge : -1;
       this.controls.setCharge(charge);
-      this.controls.setPassCharge(mine ? mine.passCharge : -1);
+      const holder = view.ball.owner >= 0 ? view.players[view.ball.owner] : null;
+      if (holder) this.controls.setDefending(holder.team !== this.session.myTeam);
+      this.showFever(view);
+      this.controls.setRunner(!!mine && holder === mine && view.state === 'play' && this.runnerOn(view, input));
       const myKickoff = view.state === 'kickoff' && view.ball.owner >= 0 && view.players[view.ball.owner]?.human === this.session.mySlot;
       this.controls.setKickoff(myKickoff);
       if (charge >= 0.999 && this.lastCharge < 0.999) {
@@ -162,15 +173,67 @@ export class MatchMode implements Scene {
       void banner('Connection lost', 'bad', this.session.lost, 2500).then(() => this.quit());
     }
     // Paused: the picture holds still too.
-    this.scene.update(this.session.paused ? 0 : dt);
+    if (!this.pens) this.scene.update(this.session.paused ? 0 : dt);
   }
 
-  /** Who PASS would find right now (and whether as a long ball), drawn before you let go. */
-  private aim(v: ViewState, input: Input): { from: number; to: number; long: boolean } | null {
+  /** Level at full time: from the pitch to the penalty spot (and back again for a rematch). */
+  private penalties(v: ViewState): void {
+    if (!!v.shootout === !!this.pens) return;
+    if (v.shootout) {
+      this.menu?.close();
+      this.menu = null;
+      this.session.paused = false;
+      this.pens = new ShootoutScreen(this.stage, {
+        myTeam: this.session.myTeam,
+        mySlot: this.session.mySlot,
+        kits: KITS,
+        nameOf: (t) => this.nameOf(t),
+      });
+      this.root.addChild(this.pens.scene.root);
+      void banner('PENALTIES', 'neutral', `It ends ${v.score[this.session.myTeam]} – ${v.score[1 - this.session.myTeam]}`, 1700);
+    } else {
+      this.hideEnd();
+      this.pens?.destroy();
+      this.pens = null;
+    }
+    this.scene.root.visible = !this.pens;
+    this.controls.el.classList.toggle('hidden', !!this.pens);
+    this.hud.classList.toggle('pens', !!this.pens);
+    this.glow.className = 'fever-glow';
+  }
+
+  /** The meter on the button, and the screen burning at the edges while either side has it. */
+  private showFever(v: ViewState): void {
+    const me = this.session.myTeam;
+    const ours = v.fever[me];
+    const theirs = v.fever[1 - me];
+    this.controls.setFever(ours.meter, ours.left / FEVER_TIME);
+    this.glow.className = `fever-glow${ours.left > 0 ? ' ours' : theirs.left > 0 ? ' theirs' : ''}`;
+    this.hudEls?.theirs.classList.toggle('on', theirs.meter >= 1 || theirs.left > 0);
+    const was = this.lastView?.fever[me];
+    if (was && was.meter < 1 && ours.meter >= 1) {
+      sfx.chargeFull();
+      haptic(25);
+      this.note('Fever is ready: tap the flame!', 3.5);
+    }
+    if (was && was.left > 0 && ours.left <= 0) sfx.feverEnd();
+  }
+
+  /** Whether THROUGH, pressed now, would send a teammate away: the button lights up. */
+  private runnerOn(v: ViewState, input: Input): boolean {
+    const t = throughBallFor(v.players, v.ball.owner, input.mx, input.my, (j) => v.players[j].running);
+    return throughIsOn(t) && v.players[t.to].running;
+  }
+
+  /** Where the ball would go right now: PASS, or LONG / THROUGH while one of them is held. */
+  private aim(v: ViewState, input: Input): PassAim | null {
     const from = v.ball.owner;
     if (from < 0 || v.players[from].human !== this.session.mySlot || (v.state !== 'play' && v.state !== 'kickoff')) return null;
-    const long = v.players[from].passCharge >= 0.999;
-    return { from, to: passTargetFor(v.players, from, input.mx, input.my, long), long };
+    if (input.through) {
+      const t = throughBallFor(v.players, from, input.mx, input.my, (j) => v.players[j].running);
+      return { from, to: t.to, kind: 'through', spot: t };
+    }
+    return { from, to: passTargetFor(v.players, from, input.mx, input.my, input.long), kind: input.long ? 'long' : 'pass' };
   }
 
   /** Counts the match, and reacts to how it is going: the crowd, passing moves, a change of tactics. */
@@ -180,7 +243,7 @@ export class MatchMode implements Scene {
     const grew = st.update(v, events, dt);
     if (grew && st.streak >= OLE && st.team === me) sfx.ole(Math.min(1, (st.streak - OLE) / 6));
     // The crowd rises as the ball nears either goal.
-    sfx.tension(v.state === 'duel' ? 1.6 : Math.max(0, (Math.abs(v.ball.y) - 10) / 20));
+    sfx.tension(v.state === 'duel' || v.fever[0].left > 0 || v.fever[1].left > 0 ? 1.6 : Math.max(0, (Math.abs(v.ball.y) - 10) / 20));
     const was = this.lastView?.tactics;
     if (was && v.state !== 'ended') {
       const them = (1 - me) as Team;
@@ -225,6 +288,20 @@ export class MatchMode implements Scene {
         this.scene.impact(v.ball.x, v.ball.y);
         if (v.players[e.by].human === this.session.mySlot) haptic(12);
         break;
+      case 'fever': {
+        const ours = e.team === me;
+        sfx.fever();
+        haptic(ours ? 40 : 25);
+        this.scene.flashes(FEVER_TIME);
+        this.scene.shake(9);
+        void banner(
+          ours ? 'FEVER!' : `${this.nameOf(e.team)} FEVER!`,
+          ours ? 'good' : 'bad',
+          ours ? 'Every shot is a fireball' : 'Hold on!',
+          600,
+        );
+        break;
+      }
       case 'lunge':
         sfx.swish();
         this.scene.slide(e.by);
@@ -283,12 +360,14 @@ export class MatchMode implements Scene {
   /** Builds the HUD once; later frames only change its text, so the quit button never moves under a finger. */
   private buildHud(): HudEls {
     const me = this.session.myTeam;
+    const theirs = h('span', { class: 'mfire', title: 'Fever ready' }, '🔥');
     const side = (t: Team, align: string) =>
       h(
         'div',
         { class: `mside ${align}`, style: `--team:${hex(KITS[t].color)}` },
         h('span', { class: 'mbadge' }),
         h('span', { class: 'mname' }, this.nameOf(t)),
+        t === me ? null : theirs,
       );
     const els: HudEls = {
       left: h('span', {}, '0'),
@@ -298,6 +377,7 @@ export class MatchMode implements Scene {
       flow: h('i', {}),
       move: h('div', { class: 'move-count' }),
       note: h('div', { class: 'hud-note' }),
+      theirs,
     };
     // My team is always shown on the left (it attacks to the right).
     const pause = h('button', { class: 'icon-btn glass', id: 'pause', title: 'Pause · tactics', onclick: () => this.openMenu() });
@@ -365,14 +445,18 @@ export class MatchMode implements Scene {
     const me = this.session.myTeam;
     const mine = v.score[me];
     const theirs = v.score[1 - me];
-    const title = mine > theirs ? 'YOU WIN!' : mine < theirs ? 'YOU LOSE' : 'DRAW';
-    if (mine > theirs) sfx.fanfare();
-    else if (mine < theirs) sfx.lose();
+    const s = v.shootout;
+    const won = s ? s.winner === me : mine > theirs;
+    const goals = (t: number) => s!.kicks.filter((k) => k.team === t && k.scored).length;
+    const title = won ? 'YOU WIN!' : 'YOU LOSE';
+    if (won) sfx.fanfare();
+    else sfx.lose();
     this.endPanel = h(
       'div',
       { class: 'panel end-panel' },
       h('h3', {}, 'FULL TIME'),
       h('div', { class: 'ft-score' }, `${mine} – ${theirs}`),
+      s ? h('div', { class: 'ft-pens' }, `${goals(me)} – ${goals(1 - me)} on penalties`) : null,
       h('p', {}, title),
       this.statTable(),
       h(
@@ -445,10 +529,18 @@ export class MatchMode implements Scene {
     this.session.close();
     this.controls.destroy();
     this.hud.remove();
+    this.glow.remove();
     this.menu?.close();
     this.endPanel?.remove();
     sfx.ambience(false);
+    this.pens?.destroy();
     this.scene.destroy();
+    this.root.destroy();
+  }
+
+  /** For tests. */
+  get penaltyTurn(): 'aim' | 'save' | null {
+    return this.pens?.turn ?? null;
   }
 
   /** For tests. */

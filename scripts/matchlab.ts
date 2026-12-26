@@ -4,9 +4,10 @@
 // Used to tune the AI: numbers first, then eyes.
 
 import { bestPass } from '../src/match/ai';
+import { throughBallFor } from '../src/match/passing';
 import { MatchSim } from '../src/match/sim';
 import { DEFAULT_TACTICS, type TeamTactics } from '../src/match/tactics';
-import { HALF_L, type Input, NO_INPUT, PLAYERS_PER_TEAM, shotArea, type Team } from '../src/match/types';
+import { HALF_L, HALF_W, type Input, NO_INPUT, PLAYERS_PER_TEAM, shotArea, type Team } from '../src/match/types';
 
 const N = PLAYERS_PER_TEAM;
 
@@ -32,6 +33,9 @@ export interface Report {
   spell: number;
   /** Closest pair of teammates (mean, m). */
   crowd: number;
+  /** Fevers per team, and goals scored during one. */
+  fevers: [number, number];
+  hot: number;
   poss0: number;
 }
 
@@ -39,6 +43,9 @@ export interface Report {
 function thumb(sim: MatchSim, slot: number, mem: { wait: number; hold: number; dive: number }): Input {
   const h = sim.humans.get(slot)!;
   const p = sim.players[h.controlled];
+  // Fever as soon as there is an attack to use it on.
+  if (sim.state === 'play' && sim.fever.ready(p.team) && sim.ball.owner === h.controlled && sim.tick % 2)
+    return { ...NO_INPUT, fever: true };
   const s = p.team === 0 ? 1 : -1;
   if (sim.state === 'duel') {
     // Reads about four shots in ten, guesses the rest.
@@ -64,8 +71,17 @@ function thumb(sim: MatchSim, slot: number, mem: { wait: number; hold: number; d
   const depth = HALF_L - p.y * s;
   // Holding SHOOT: let go when charged, aiming at a corner.
   if (h.charge >= 0) return { ...NO_INPUT, mx: (sim.tick & 64 ? 1 : -1) * 0.8, my: s * 0.35, shoot: h.charge < (near < 2.6 ? 0.2 : 0.5) };
-  if (area !== 'own' && depth < 14 && Math.abs(p.x) < 11) return { ...NO_INPUT, my: s * 0.3, shoot: true };
+  if (area !== 'own' && depth < 17 && Math.abs(p.x) < 12) return { ...NO_INPUT, my: s * 0.3, shoot: true };
   mem.wait--;
+  // Holding THROUGH: let go. A runner on the shoulder of the last man, and a gap: play him in.
+  if (h.aim === 'through') return NO_INPUT;
+  if (mem.wait <= 0 && sim.tick % 15 === 0) {
+    const t = throughBallFor(sim.players, h.controlled, 0, 0, (j) => sim.isRunning(j));
+    if (t.to >= 0 && sim.isRunning(t.to) && t.race > 0.3 && t.lane > 1.4) {
+      mem.wait = 30;
+      return { ...NO_INPUT, through: true };
+    }
+  }
   if (h.passHold >= 0) return NO_INPUT_AIM(sim, h.controlled);
   if (mem.wait <= 0 && (near < 3.2 || sim.tick % 90 === 0)) {
     const b = bestPass(sim, h.controlled);
@@ -83,9 +99,11 @@ function thumb(sim: MatchSim, slot: number, mem: { wait: number; hold: number; d
     dx += ((p.x - ex) / near) * 1.1;
     dy += ((p.y - ey) / near) * 0.7;
   }
-  if (Math.abs(p.x) > 18) dx -= Math.sign(p.x) * 0.8;
+  if (Math.abs(p.x) > HALF_W - 4) dx -= Math.sign(p.x) * 0.8;
   const l = Math.hypot(dx, dy) || 1;
-  const m = near > 7 ? 1 : 0.9;
+  // Nobody between him and the goal: flat out.
+  const clearRun = !sim.players.some((e) => e.team !== p.team && e.role !== 0 && e.y * s > p.y * s + 0.5 && Math.abs(e.x - p.x) < 9);
+  const m = near > 7 || clearRun ? 1 : 0.9;
   return { ...NO_INPUT, mx: (dx / l) * m, my: (dy / l) * m };
 }
 
@@ -123,6 +141,8 @@ export function play(
     jerk: 0,
     spell: 0,
     crowd: 0,
+    fevers: [0, 0],
+    hot: 0,
     poss0: 0,
   };
   let held = 0;
@@ -133,13 +153,18 @@ export function play(
   let last: Team | -1 = -1;
   let passer = -1;
   const pv = sim.players.map(() => ({ x: 0, y: 0 }));
-  for (let g = 0; g < 60 * 600 && sim.state !== 'ended'; g++) {
+  for (let g = 0; g < 60 * 600 && sim.state !== 'ended' && sim.state !== 'shootout'; g++) {
     const inputs = o.human
       ? new Map([[0, thumb(sim, 0, mem)], ...(o.two ? [[1, thumb(sim, 1, mem2)] as [number, Input]] : [])])
       : undefined;
     const before = sim.ball.owner;
+    const hot = [sim.fever.on(0), sim.fever.on(1)];
     for (const e of sim.step(inputs)) {
-      if (e.type === 'goal') r.goals[e.team]++;
+      if (e.type === 'goal') {
+        r.goals[e.team]++;
+        if (hot[e.team]) r.hot++;
+      }
+      if (e.type === 'fever') r.fevers[e.team]++;
       if (e.type === 'shot') {
         r.shots[sim.teamOf(e.by)]++;
         if (e.area !== 'long') r.box++;
@@ -177,7 +202,7 @@ export function play(
       all++;
       r.jerk += dv * 60;
       const sp = Math.hypot(p.vx, p.vy);
-      if (sp > 8) r.sprint++;
+      if (sp > 8.6) r.sprint++;
       if (p.team === poss) {
         off++;
         if (sp < 1) r.idle++;
@@ -236,7 +261,7 @@ const f = (n: number, d = 1) => n.toFixed(d);
 export function line(label: string, r: Report): string {
   return (
     `${label.padEnd(16)} goals ${f(r.goals[0])}-${f(r.goals[1])}  shots ${f(r.shots[0])}-${f(r.shots[1])} (box ${f(r.box)})  ` +
-    `passes ${f(r.passes, 0)} done ${f((100 * r.done) / (r.done + r.cut || 1), 0)}% cut ${f(r.cut)}  tackles ${f(r.tackles)}  poss ${f(r.poss0 * 100, 0)}%\n` +
+    `passes ${f(r.passes, 0)} done ${f((100 * r.done) / (r.done + r.cut || 1), 0)}% cut ${f(r.cut)}  tackles ${f(r.tackles)}  fever ${f(r.fevers[0])}-${f(r.fevers[1])} (${f(r.hot)} goals)  poss ${f(r.poss0 * 100, 0)}%\n` +
     `${''.padEnd(16)} options ${f(r.options, 2)}  gap ${f(r.pressure)}m  spell ${f(r.spell)}s  idle ${f(r.idle * 100, 0)}%  ` +
     `sprint ${f(r.sprint * 100, 0)}%  accel ${f(r.jerk)}  closest pair ${f(r.crowd)}m`
   );

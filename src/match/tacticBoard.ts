@@ -47,7 +47,7 @@ export class TacticBoard {
   constructor(private readonly colors: { mine: number; keeper: number; theirs: number }) {
     this.canvas.width = W;
     this.canvas.height = H;
-    this.canvas.className = 'board';
+    this.canvas.className = 'tac-board';
     this.canvas.setAttribute('aria-hidden', 'true');
     this.g = this.canvas.getContext('2d')!;
     this.show(DEFAULT_TACTICS, 'attack');

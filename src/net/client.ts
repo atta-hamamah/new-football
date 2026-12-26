@@ -128,7 +128,7 @@ export class LanClient implements Session {
     this.clock += dt;
     // Inputs: send at most 60/s, and immediately when they change.
     this.sinceSend += dt;
-    const key = `${input.mx.toFixed(2)},${input.my.toFixed(2)},${input.pass},${input.shoot},${input.dive}`;
+    const key = `${input.mx.toFixed(2)},${input.my.toFixed(2)},${input.pass},${input.shoot},${input.long},${input.through},${input.fever},${input.dive},${input.ax.toFixed(2)},${input.ay.toFixed(2)}`;
     if (key !== this.lastSent || this.sinceSend > 0.1) {
       if (this.sinceSend >= 1 / 60 || key !== this.lastSent) {
         this.transport.send(encodeInput(input));

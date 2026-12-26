@@ -1,14 +1,14 @@
 // Aim wobble: the reticle drifts, more towards the corners and the longer you hold.
 // Releasing at the right moment is the shooting skill.
 
-import { GOAL_H, GOAL_HALF_W, type Point } from './goal';
+import { GOAL_H, GOAL_HALF_W, type Point } from '../duel/goal';
 
-export function swayAmplitude(aim: Point, swayMult: number, holdTime: number): number {
+export function swayAmplitude(aim: Point, holdTime: number): number {
   const ex = Math.min(1, Math.abs(aim.x) / GOAL_HALF_W);
   const ey = Math.min(1, Math.max(0, aim.y) / GOAL_H);
   const corner = ex * ex * 0.65 + ey * ey * 0.35;
   const nerves = 1 + Math.min(holdTime, 4) * 0.18;
-  return swayMult * (0.1 + 0.62 * corner) * nerves;
+  return (0.1 + 0.62 * corner) * nerves;
 }
 
 /** Smooth, non-repeating-looking drift. `t` in seconds. */

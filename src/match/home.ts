@@ -1,0 +1,177 @@
+// The home screen: play the computer, or friends on the same Wi-Fi.
+
+import type { Stage } from '../render/app';
+import { sfx } from '../ui/audio';
+import { h, showScreen } from '../ui/dom';
+import { goFullscreen } from '../ui/fullscreen';
+import { save, store } from '../ui/save';
+import { MatchMode } from './matchMode';
+import type { Session } from './session';
+import { LocalSession } from './session';
+import { parseTactics } from './tactics';
+import { closeTactics, tacticsButton } from './tacticsButton';
+
+/** Starts a match screen for any session (local or Wi-Fi). */
+export function playSession(stage: Stage, session: Session, back: () => void): MatchMode {
+  showScreen(null);
+  closeTactics();
+  const mode = new MatchMode(stage, session, () => {
+    (window as unknown as { __match: MatchMode | null }).__match = null;
+    stage.idle(); // destroys the match (and closes its session)
+    back();
+  });
+  (window as unknown as { __match: MatchMode | null }).__match = mode;
+  stage.show(mode);
+  return mode;
+}
+
+function soundButton(): HTMLButtonElement {
+  const b = h('button', { class: 'icon-btn', id: 'sound', title: 'Sound' }, save.muted ? '🔇' : '🔊');
+  b.addEventListener('click', () => {
+    sfx.unlock();
+    save.muted = !save.muted;
+    sfx.setMuted(save.muted);
+    store(save);
+    b.textContent = save.muted ? '🔇' : '🔊';
+  });
+  return b;
+}
+
+/** Any button that starts something: sound on, full screen, go. */
+const go = (fn: () => void) => () => {
+  sfx.unlock();
+  sfx.click();
+  void goFullscreen();
+  fn();
+};
+
+export function showHome(stage: Stage): void {
+  let difficulty = 1;
+  const chips = ['Easy', 'Normal', 'Hard'].map((label, i) =>
+    h(
+      'button',
+      {
+        class: 'chip-btn' + (i === difficulty ? ' on' : ''),
+        onclick: () => {
+          sfx.click();
+          difficulty = i;
+          chips.forEach((c, k) => c.classList.toggle('on', k === i));
+        },
+      },
+      label,
+    ),
+  );
+  const home = () => showHome(stage);
+  showScreen(
+    h(
+      'div',
+      { class: 'menu home' },
+      h(
+        'div',
+        { class: 'menu-top' },
+        h('button', { class: 'text-btn', id: 'how-to', onclick: go(() => showHowTo(stage)) }, 'How to play'),
+        soundButton(),
+      ),
+      h(
+        'div',
+        { class: 'split' },
+        h(
+          'div',
+          {},
+          h('div', { class: 'logo' }, h('div', { class: 'logo-ball' }, '⚽'), h('h1', {}, 'SPOT', h('br'), 'KICK')),
+          h('p', { class: 'tagline' }, '7 v 7. Your team, your tactics.'),
+        ),
+        h(
+          'div',
+          {},
+          h(
+            'div',
+            { class: 'col' },
+            h('div', { class: 'chips' }, ...chips),
+            tacticsButton(),
+            h(
+              'button',
+              {
+                class: 'btn big',
+                id: 'play-cpu',
+                onclick: go(() => playSession(stage, new LocalSession(difficulty, 180, parseTactics(save.tactics)), home)),
+              },
+              'Play the computer',
+            ),
+            h('div', { class: 'or' }, 'or a friend on the same Wi-Fi'),
+            h(
+              'div',
+              { class: 'row' },
+              h(
+                'button',
+                { class: 'btn alt', id: 'host-wifi', onclick: go(() => void import('../net/lobby').then((m) => m.hostLobby(stage, home))) },
+                'Host a game',
+              ),
+              h(
+                'button',
+                {
+                  class: 'btn ghost',
+                  id: 'join-wifi',
+                  onclick: go(() => void import('../net/lobby').then((m) => m.joinLobby(stage, home))),
+                },
+                'Join a game',
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+const HOW_TO: [string, string][] = [
+  [
+    'Attack',
+    'Left thumb runs, past the edge sprints. PASS goes to the teammate shown, THROUGH into space for a runner, LONG over the top. SHOOT: hold for power, aim with the stick. Flick back against your run to cut past a man.',
+  ],
+  [
+    'Defend',
+    'Touch the man on the ball to win it. Tap SWITCH to change player, hold CHASE to go after the ball. A red glow means a lunge is coming at you. When they shoot, push the stick toward the ball and tap to dive.',
+  ],
+  [
+    'Tactics',
+    'Mix a general style with an attack plan and a defence plan. Tap the plan at the top left to change it mid-match. SHOOT while your pass is on its way for a first-time shot.',
+  ],
+  [
+    'Fever',
+    'Passing moves, tackles and cuts fill the flame. When it burns, tap it: six seconds of extra speed, and every shot is a fireball.',
+  ],
+  [
+    'Level at full time?',
+    'Penalties: five each, then sudden death. Taking one: drag to aim, let go to shoot. In goal: watch his run-up and swipe to dive.',
+  ],
+];
+
+function showHowTo(stage: Stage): void {
+  showScreen(
+    h(
+      'div',
+      { class: 'menu how-to' },
+      h(
+        'div',
+        { class: 'head' },
+        h(
+          'button',
+          {
+            class: 'icon-btn',
+            id: 'back',
+            title: 'Back',
+            onclick: () => {
+              sfx.click();
+              showHome(stage);
+            },
+          },
+          '←',
+        ),
+        h('h2', {}, 'How to play'),
+        h('span', {}),
+      ),
+      h('div', { class: 'howto' }, ...HOW_TO.map(([t, p]) => h('div', {}, h('b', {}, t), h('p', {}, p)))),
+    ),
+  );
+}

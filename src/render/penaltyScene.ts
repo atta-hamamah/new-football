@@ -1,14 +1,14 @@
-// The penalty duel, seen from behind the spot: night stadium, goal, keeper, ball.
-// Pure presentation: the controller tells it what happens and when.
+// A penalty, seen from behind the spot: night stadium, goal, keeper, ball.
+// Pure presentation: the shootout screen tells it what happens and when.
 
 import { Container, Graphics } from 'pixi.js';
-import type { Tell } from '../duel/ai';
-import { BALL_R, GOAL_H, GOAL_HALF_W, type Point, ZONES } from '../duel/goal';
-import type { Outcome, Shot } from '../duel/resolve';
+import { BALL_R, GOAL_H, GOAL_HALF_W, type Point } from '../duel/goal';
+import type { Tell } from '../shootout/ai';
+import type { Outcome } from '../shootout/resolve';
 import type { Scene } from './app';
 import { VIEW_W } from './app';
 import { KeeperFigure, ShooterFigure } from './figures';
-import { CAM_H, FOCAL, GOAL_SCALE, GOAL_Z, HORIZON, project, SPOT_Z } from './projection';
+import { FOCAL, GOAL_SCALE, GOAL_Z, project, SPOT_Z } from './projection';
 import { softSprite } from './soft';
 
 const NET_Z = GOAL_Z + 2;
@@ -19,13 +19,12 @@ const SHOOTER_SIZE = 0.52;
 
 type Ease = (k: number) => number;
 const linear: Ease = (k) => k;
-export const easeOut: Ease = (k) => 1 - (1 - k) * (1 - k);
+const easeOut: Ease = (k) => 1 - (1 - k) * (1 - k);
 const easeInOut: Ease = (k) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
 
 interface Tween {
   t: number;
   dur: number;
-  real: boolean;
   fn: (k: number) => void;
   ease: Ease;
   done: () => void;
@@ -45,15 +44,9 @@ interface Particle {
 
 export class PenaltyScene implements Scene {
   readonly root = new Container();
-  /** Game-time multiplier (slow motion). */
-  timeScale = 1;
-  /** Seconds of game time elapsed (advances slower in slow motion). */
-  gameClock = 0;
-
   private readonly world = new Container();
   private readonly stands = new Container();
   private readonly netG = new Graphics();
-  private readonly heatG = new Graphics();
   private readonly frameG = new Graphics();
   private readonly keeper: KeeperFigure;
   private readonly ballShadow = new Graphics();
@@ -86,7 +79,7 @@ export class PenaltyScene implements Scene {
     this.drawBall();
 
     const goalLayer = new Container();
-    goalLayer.addChild(this.netG, this.heatG, this.ballBack, this.keeper.shadowGraphic, this.keeper.root, this.frameG);
+    goalLayer.addChild(this.netG, this.ballBack, this.keeper.shadowGraphic, this.keeper.root, this.frameG);
     this.ballFront.addChild(this.ball);
     this.world.addChild(goalLayer, this.ballShadow, this.ballFront, this.reticleG, this.fxG);
     this.fxG.blendMode = 'add';
@@ -284,7 +277,6 @@ export class PenaltyScene implements Scene {
 
   resetKick(): void {
     this.tweens = [];
-    this.timeScale = 1;
     this.keeperPos = { x: 0, y: 1.0 };
     this.keeperRot = 0;
     this.keeper.setStretch(false);
@@ -295,7 +287,6 @@ export class PenaltyScene implements Scene {
     this.drawNet();
     this.idle = null;
     this.showReticle(null, 0);
-    this.showHeat(null);
     if (this.shooter) {
       this.world.removeChild(this.shooter.root);
       this.shooter = null;
@@ -307,20 +298,6 @@ export class PenaltyScene implements Scene {
   /** Keeper bounces on his line and slowly shifts his weight according to his tell. */
   keeperIdle(tell: Tell | null): void {
     this.idle = { tell, t: 0 };
-  }
-
-  showHeat(weights: number[] | null): void {
-    const g = this.heatG.clear();
-    if (!weights) return;
-    const max = Math.max(...weights);
-    ZONES.forEach((z, i) => {
-      const x0 = -GOAL_HALF_W + (z.col + 1) * ((2 * GOAL_HALF_W) / 3);
-      const y0 = z.row ? GOAL_H / 2 : 0;
-      const a = project(x0, y0 + GOAL_H / 2, GOAL_Z);
-      const b = project(x0 + (2 * GOAL_HALF_W) / 3, y0, GOAL_Z);
-      const k = weights[i] / max;
-      g.rect(a.x, a.y, b.x - a.x, b.y - a.y).fill({ color: 0xff3b3b, alpha: 0.05 + 0.3 * k * k });
-    });
   }
 
   showReticle(p: Point | null, amp: number): void {
@@ -342,19 +319,15 @@ export class PenaltyScene implements Scene {
     g.stroke({ width: 3, color });
   }
 
-  /** Tweens something over `dur` seconds. Game-time by default (affected by slow motion). */
-  tween(dur: number, fn: (k: number) => void, ease: Ease = linear, real = false): Promise<void> {
+  /** Tweens something over `dur` seconds. */
+  private tween(dur: number, fn: (k: number) => void, ease: Ease = linear): Promise<void> {
     return new Promise((done) => {
       fn(0);
-      this.tweens.push({ t: 0, dur: Math.max(0.0001, dur), real, fn, ease, done });
+      this.tweens.push({ t: 0, dur: Math.max(0.0001, dur), fn, ease, done });
     });
   }
 
-  wait(dur: number, real = true): Promise<void> {
-    return this.tween(dur, () => {}, linear, real);
-  }
-
-  /** Opponent's penalty taker runs up; his upper body leans according to `tell`. */
+  /** The taker runs up; his upper body leans according to `tell`. */
   async runUp(color: number, number: number, tell: Tell, dur: number): Promise<void> {
     if (this.shooter) this.world.removeChild(this.shooter.root);
     const sh = new ShooterFigure(SHOOTER_S, color, number);
@@ -380,7 +353,7 @@ export class PenaltyScene implements Scene {
   fadeShooter(): void {
     const sh = this.shooter;
     if (!sh) return;
-    void this.tween(0.25, (k) => (sh.root.alpha = 1 - k), linear, true);
+    void this.tween(0.25, (k) => (sh.root.alpha = 1 - k));
   }
 
   /** Keeper commits his dive towards `end` (where his hands/body arrive). */
@@ -408,8 +381,8 @@ export class PenaltyScene implements Scene {
     );
   }
 
-  /** Ball flight from the spot to the goal line (game time). */
-  flightTo(shot: Shot, dur: number): Promise<void> {
+  /** Ball flight from the spot to the goal line. */
+  flightTo(shot: Point, dur: number): Promise<void> {
     const start = { x: 0, y: BALL_R, z: SPOT_Z };
     const lift = shot.y < 0.45 ? 0.05 : 0.35;
     return this.tween(dur, (k) => {
@@ -424,7 +397,7 @@ export class PenaltyScene implements Scene {
   }
 
   /** What the ball does after reaching the line. */
-  followThrough(shot: Shot, outcome: Outcome): void {
+  followThrough(shot: Point, outcome: Outcome): void {
     const sx = Math.sign(shot.x) || 1;
     const from = { ...this.ballPos };
     const follow = (to: { x: number; y: number; z: number }, d: number, ease: Ease = easeOut) =>
@@ -498,24 +471,17 @@ export class PenaltyScene implements Scene {
   }
 
   cheer(): void {
-    void this.tween(1.6, (k) => (this.stands.y = -Math.abs(Math.sin(k * Math.PI * 8)) * 6 * (1 - k)), linear, true);
-  }
-
-  /** Keeper's position on the goal plane (for tests/hooks). */
-  get keeperPoint(): Point {
-    return { ...this.keeperPos };
+    void this.tween(1.6, (k) => (this.stands.y = -Math.abs(Math.sin(k * Math.PI * 8)) * 6 * (1 - k)));
   }
 
   update(dt: number): void {
     this.time += dt;
-    const gdt = dt * this.timeScale;
-    this.gameClock += gdt;
 
     const active = this.tweens;
     this.tweens = [];
     const keep: Tween[] = [];
     for (const tw of active) {
-      tw.t += tw.real ? dt : gdt;
+      tw.t += dt;
       const k = Math.min(1, tw.t / tw.dur);
       tw.fn(tw.ease(k));
       if (k >= 1) tw.done();
@@ -535,7 +501,7 @@ export class PenaltyScene implements Scene {
     }
 
     if (this.ripple) {
-      this.ripple.t += gdt;
+      this.ripple.t += dt;
       if (this.ripple.t > 0.9) this.ripple = null;
       this.drawNet();
     }
@@ -567,7 +533,3 @@ function pentagon(cx: number, cy: number, r: number, rot = -Math.PI / 2): number
   }
   return pts;
 }
-
-/** Where on screen the camera's horizon sits (for HUD layout). */
-export const HORIZON_Y = HORIZON;
-export const CAMERA_HEIGHT = CAM_H;

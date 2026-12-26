@@ -9,7 +9,7 @@ import { FORMATION, SPRINT, toTeam, WALK } from '../sim';
 import { DT, HALF_L, HALF_W, PLAYERS_PER_TEAM, type Team } from '../types';
 import { planAttack, runMove } from './attack';
 import { carrierThink } from './carrier';
-import { type AiMove, chaseFor, clamp, seek, skillOf, type TeamPlan, timeTo } from './common';
+import { type AiMove, chaseFor, clamp, seek, skillOf, holdRun, type TeamPlan, timeTo } from './common';
 import { closeDown, hunt, lungeMove, planDefence } from './defence';
 
 export { bestPass, onPass, type PassOption } from './attack';
@@ -55,9 +55,9 @@ function giveRoom(sim: MatchSim, i: number, m: AiMove): AiMove {
     if (k === i) continue;
     const q = sim.players[k];
     const d = Math.hypot(p.x - q.x, p.y - q.y);
-    const room = k === sim.ball.owner ? 5.5 : 4.5;
+    const room = k === sim.ball.owner ? 8 : 6.5;
     if (d >= room || d < 0.01) continue;
-    const push = ((room - d) / room) * 6;
+    const push = ((room - d) / room) * 7;
     m.vx += ((p.x - q.x) / d) * push;
     m.vy += ((p.y - q.y) / d) * push;
   }
@@ -78,6 +78,8 @@ export function aiThink(sim: MatchSim, i: number, formationOnly: boolean): AiMov
   if (tackle) return tackle;
 
   if (b.passTarget === i) {
+    // A through ball: flat out after it.
+    if (sim.passTo) return seek(p.x, p.y, sim.passTo.x, sim.passTo.y, SPRINT, 0.4);
     const run = sim.passRun;
     // A ground pass is aimed into the run: keep going and it arrives at your feet.
     if (!b.flying && Math.hypot(run.x, run.y) > 1.5) return { vx: run.x, vy: run.y };
@@ -103,14 +105,23 @@ export function aiThink(sim: MatchSim, i: number, formationOnly: boolean): AiMov
     sim.brain[i].contain = 0;
   } else if (sim.brain[i].run > 0) return runMove(sim, i);
 
+  return moveToSpot(sim, i, plan);
+}
+
+/** To his place in the team's plan, giving teammates room and staying behind the last defender. */
+function moveToSpot(sim: MatchSim, i: number, plan: TeamPlan): AiMove {
+  const p = sim.players[i];
+  const b = sim.ball;
   const s = plan.spot[p.role];
   const d = Math.hypot(s.x - p.x, s.y - p.y);
   if (d < 1.1) {
     // On his toes: a small shuffle to and fro, never rooted to the spot.
     const a = sim.tick * 0.045 + i * 2.1;
-    return giveRoom(sim, i, { ...seek(p.x, p.y, s.x + Math.cos(a) * 0.7, s.y + Math.sin(a * 0.8) * 0.7, WALK * 0.35, 1), look: b });
+    const m = giveRoom(sim, i, { ...seek(p.x, p.y, s.x + Math.cos(a) * 0.7, s.y + Math.sin(a * 0.8) * 0.7, WALK * 0.35, 1), look: b });
+    return plan.attacking ? holdRun(sim, i, m, 0.6) : m;
   }
-  return giveRoom(sim, i, { ...seek(p.x, p.y, s.x, s.y, plan.speed[p.role], 2.2), look: b });
+  const m = giveRoom(sim, i, { ...seek(p.x, p.y, s.x, s.y, plan.speed[p.role], 2.2), look: b });
+  return plan.attacking ? holdRun(sim, i, m, 0.6) : m;
 }
 
 /** Too far out to go for it (a low block): stand off, goal-side, and back away as he comes. */

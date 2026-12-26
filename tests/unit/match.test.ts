@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MatchSim, PASS_SPEED, resolveDuel } from '../../src/match/sim';
 import { type Tactic, TACTIC_IDS } from '../../src/match/tactics';
-import { HALF_L, HALF_W, type Input, NO_INPUT, PASS_CHARGE_TIME, PLAYERS_PER_TEAM, shotArea } from '../../src/match/types';
+import { HALF_L, HALF_W, type Input, NO_INPUT, PLAYERS_PER_TEAM, shotArea } from '../../src/match/types';
 
 const cfg = { duration: 60, difficulty: 1, seed: 7 };
 /** Index of team 1's first player (its keeper); team 1 role r is T + r. */
@@ -149,7 +149,7 @@ describe('passing rules', () => {
     far.pass(3, 0, -1);
     expect(far.ball.passTarget).toBe(5);
     for (const sim of [near, far]) {
-      for (let t = 0; t < 10; t++) sim.step();
+      for (let t = 0; t < 5; t++) sim.step();
       expect(Math.hypot(sim.ball.vx, sim.ball.vy)).toBeCloseTo(PASS_SPEED, 5);
     }
   });
@@ -190,8 +190,7 @@ describe('passing rules', () => {
     sim.assignControl(true);
     const h = sim.humans.get(0)!;
     expect(h.controlled).toBe(3);
-    sim.step(new Map([[0, { ...NO_INPUT, pass: true }]]));
-    sim.step(new Map([[0, { ...NO_INPUT, my: -0.6 }]])); // released towards the far one behind
+    sim.step(new Map([[0, { ...NO_INPUT, pass: true, my: -0.6 }]])); // towards the far one behind
     expect(sim.ball.passTarget).toBe(5);
     let switchedEarly = false;
     while (sim.ball.owner < 0) {
@@ -243,7 +242,6 @@ describe('kickoff', () => {
     expect(sim.players[5].x).toBeCloseTo(0, 5);
     const clock = sim.clock;
     sim.step(new Map([[0, { ...NO_INPUT, pass: true }]]));
-    sim.step(new Map([[0, NO_INPUT]]));
     expect(sim.state).toBe('play');
     expect(sim.ball.passTarget).toBe(4); // the partner beside the taker
     expect(sim.clock).toBe(clock);
@@ -293,41 +291,100 @@ describe('human control', () => {
     expect(dribbleSprint).toBeGreaterThan(dribble);
   });
 
-  it('controls the ball carrier and follows passes (PASS fires on release)', () => {
+  it('controls the ball carrier and follows passes (PASS fires at once)', () => {
     const sim = new MatchSim(cfg);
     sim.addHuman(0, 0, 'you');
     const striker = 5;
     expect(sim.humans.get(0)!.controlled).toBe(striker); // kickoff taker
     for (let i = 0; i < 70; i++) sim.step(new Map([[0, NO_INPUT]]));
     const press = (inp: Partial<Input>) => sim.step(new Map([[0, { ...NO_INPUT, ...inp }]]));
-    press({ pass: true });
     expect(sim.ball.owner).toBe(striker);
-    press({});
+    press({ pass: true });
     const target = sim.ball.passTarget;
     expect(target).toBeGreaterThan(0);
     expect(sim.humans.get(0)!.controlled).toBe(target);
   });
 
-  it('PASS must charge to full for a long ball; released early it is a ground pass', () => {
-    const passAfter = (ticks: number) => {
-      const sim = new MatchSim(cfg);
-      sim.addHuman(0, 0, 'you');
-      kickOff(sim);
-      const me = sim.humans.get(0)!.controlled;
-      giveBall(sim, me);
-      for (let t = 0; t < ticks; t++) sim.step(new Map([[0, { ...NO_INPUT, pass: true }]]));
-      const charge = sim.passChargeOf(me);
-      sim.step(new Map([[0, NO_INPUT]]));
-      expect(sim.ball.owner).not.toBe(me);
-      return { charge, lofted: sim.ball.flying };
-    };
-    const half = passAfter(30);
-    expect(half.charge).toBeGreaterThan(0.3);
-    expect(half.charge).toBeLessThan(1);
-    expect(half.lofted).toBe(false);
-    const full = passAfter(Math.ceil(PASS_CHARGE_TIME * 60) + 2);
-    expect(full.charge).toBe(1);
-    expect(full.lofted).toBe(true);
+  /** Open play with the ball at my feet in midfield, opponents out of the way. */
+  function onTheBall() {
+    const sim = new MatchSim(cfg);
+    sim.addHuman(0, 0, 'you');
+    kickOff(sim);
+    for (let r = 1; r < T; r++) place(sim, T + r, 18, 20 + r);
+    place(sim, 6, 0, -8);
+    place(sim, 3, -12, -6);
+    place(sim, 4, 9, 0);
+    place(sim, 5, 0, 12);
+    giveBall(sim, 6);
+    sim.assignControl(true);
+    const step = (inp: Partial<Input> = {}) => sim.step(new Map([[0, { ...NO_INPUT, ...inp }]]));
+    step();
+    return { sim, step };
+  }
+
+  it('four buttons: PASS plays a ground pass however long it is held', () => {
+    const { sim, step } = onTheBall();
+    for (let k = 0; k < 6; k++) step({ pass: true, my: 0.6 });
+    expect(sim.ball.passTarget).toBe(5);
+    expect(sim.ball.flying).toBe(false);
+  });
+
+  it('LONG waits while it is held (to aim) and is played over the top when let go', () => {
+    const { sim, step } = onTheBall();
+    for (let k = 0; k < 20; k++) step({ long: true });
+    expect(sim.ball.owner).toBe(6);
+    step({ my: 0.6 });
+    expect(sim.ball.flying).toBe(true);
+    expect(sim.ball.passTarget).toBe(5);
+  });
+
+  it('THROUGH is played into the space ahead of a teammate, who runs onto it', () => {
+    const { sim, step } = onTheBall();
+    const was = { x: sim.players[4].x, y: sim.players[4].y };
+    step({ through: true });
+    step({ mx: 0.7, my: 0.5 });
+    expect(sim.ball.passTarget).toBe(4);
+    expect(sim.ball.flying).toBe(false);
+    expect(sim.passTo!.y).toBeGreaterThan(was.y + 3);
+    for (let k = 0; k < 150 && sim.ball.owner < 0; k++) step();
+    expect(sim.ball.owner).toBe(4);
+    expect(sim.players[4].y).toBeGreaterThan(was.y + 3);
+  });
+
+  it('a through ball runs on ahead: he chases it and catches it as it slows down', () => {
+    const { sim, step } = onTheBall();
+    const q = sim.players[4];
+    const was = q.y;
+    step({ through: true });
+    step({ mx: 0.7, my: 0.5 });
+    const struck = Math.hypot(sim.ball.vx, sim.ball.vy);
+    let past = false;
+    let end = struck;
+    for (let k = 0; k < 200 && sim.ball.owner < 0; k++) {
+      // It goes past him before he gets to it.
+      past ||= sim.ball.y > q.y + 0.9;
+      end = Math.hypot(sim.ball.vx, sim.ball.vy);
+      step();
+    }
+    expect(sim.ball.owner).toBe(4);
+    expect(past).toBe(true);
+    // Collected well ahead of where he stood, at the end of a proper run.
+    expect(sim.ball.y - was).toBeGreaterThan(5.5);
+    expect(q.y - was).toBeGreaterThan(4.5);
+    expect(end).toBeLessThan(struck * 0.6);
+  });
+
+  it('a through ball nobody reaches lies there for anyone', () => {
+    const { sim, step } = onTheBall();
+    step({ through: true });
+    step({ mx: 0.7, my: 0.5 });
+    const to = sim.ball.passTarget;
+    for (let k = 0; k < 200 && sim.ball.passTarget >= 0; k++) {
+      place(sim, to, -20, -30);
+      step();
+    }
+    expect(sim.ball.passTarget).toBe(-1);
+    expect(sim.passTo).toBeNull();
   });
 
   it('a sprint steers with the stick, turning wider than a walk', () => {
@@ -515,11 +572,11 @@ describe('defending', () => {
     expect(h.controlled).toBe(4);
   });
 
-  it('hold PASS: my player sprints at the ball', () => {
+  it.each(['pass', 'shoot'] as const)('hold %s without the ball: my player sprints at it', (button) => {
     const sim = defend();
     sim.players[T + 3].protect = 100;
     const h = sim.humans.get(0)!;
-    for (let t = 0; t < 30; t++) sim.step(new Map([[0, { ...NO_INPUT, pass: true }]]));
+    for (let t = 0; t < 30; t++) sim.step(new Map([[0, { ...NO_INPUT, [button]: true }]]));
     // Holding doesn't switch: the same player chases.
     expect(h.controlled).toBe(4);
     const me = sim.players[4];
@@ -590,6 +647,8 @@ describe('charged shots', () => {
     const me = sim.humans.get(0)!.controlled;
     const mate = [1, 2, 3, 4, 5, 6].find((j) => j !== me)!;
     place(sim, mate, 2, 18);
+    // Two of theirs behind him: he is onside.
+    place(sim, T + 1, -20, 24);
     sim.pass(me, 0, 0, mate);
     // Tap SHOOT straight after passing: control jumps to the receiver and the shot waits for the ball.
     sim.step(new Map([[0, { ...NO_INPUT, shoot: true }]]));
@@ -708,11 +767,13 @@ describe('off the ball: roles and tactics', () => {
     sim.assignControl(true);
     for (let t = 0; t < 150; t++) {
       Object.assign(sim.players[T + 5], { x: 3, y: -20, vx: 0, vy: 0 });
+      // One of mine stuck deep plays him onside: he has to be picked up.
+      place(sim, 1, -20, -26);
       sim.step(new Map([[1, NO_INPUT]]));
     }
     expect(sim.ball.owner).toBe(carrier);
     const a = sim.players[T + 5];
-    const markers = [1, 2, 3, 4, 6].map((r) => sim.players[r]).filter((p) => Math.hypot(p.x - a.x, p.y - a.y) < 3.5);
+    const markers = [2, 3, 4, 6].map((r) => sim.players[r]).filter((p) => Math.hypot(p.x - a.x, p.y - a.y) < 3.5);
     expect(markers.some((p) => p.y < a.y)).toBe(true);
   });
 

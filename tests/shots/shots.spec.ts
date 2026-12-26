@@ -8,7 +8,7 @@ const OUT = process.env.SHOTS_DIR ?? 'test-results/shots';
 const phone = { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true };
 
 interface Hooks {
-  __game: { stage: { app: { ticker: { speed: number } } }; penalty: { phase: string } | null };
+  __game: { stage: { app: { ticker: { speed: number } } } };
   __match: {
     view: { state: string; duel: { tick: number; ticks: number } | null; players: { human: number; charge: number }[] } | null;
     session: {
@@ -32,35 +32,39 @@ async function shot(page: Page, name: string, freeze = false) {
 const until = (page: Page, fn: () => boolean | undefined, timeout = 30_000) =>
   page.waitForFunction(fn, undefined, { timeout, polling: 30 });
 
-test('menu and Penalty Run', async ({ browser }) => {
+test('home, how to play, and penalties after a draw', async ({ browser }) => {
   const page = await (await browser.newContext(phone)).newPage();
   await page.goto('/');
-  await expect(page.locator('#play-run')).toBeVisible();
-  await shot(page, '01-menu');
-  await page.click('#play-run');
-  await expect(page.locator('.opp-card')).toBeVisible();
-  await shot(page, '02-run-map');
-  await page.click('#kickoff');
-  await until(page, () => (window as unknown as Hooks).__game.penalty?.phase === 'aim');
-  await shot(page, '03-penalty-aim');
-  const box = (await page.locator('canvas').boundingBox())!;
-  const cx = box.x + box.width / 2;
-  const cy = box.y + box.height * 0.75;
-  await page.mouse.move(cx, cy);
+  await expect(page.locator('#play-cpu')).toBeVisible();
+  await page.waitForTimeout(4000); // let the match behind the menu get going
+  await shot(page, '01-home');
+  await page.click('#how-to');
+  await shot(page, '02-how-to');
+  await page.click('#back');
+  await page.click('#play-cpu');
+  await until(page, () => !!(window as unknown as Hooks).__match?.view);
+  await page.evaluate(() => {
+    const { sim } = (window as unknown as { __match: { session: { sim: { state: string; clock: number } } } }).__match.session;
+    sim.state = 'play';
+    sim.clock = 0.02;
+  });
+  const turn = (t: string) =>
+    page.waitForFunction((want) => (window as unknown as { __match: { penaltyTurn: string | null } }).__match.penaltyTurn === want, t, {
+      timeout: 90_000,
+    });
+  await turn('aim');
+  await page.mouse.move(420, 300);
   await page.mouse.down();
-  await page.mouse.move(cx + 90, cy - 30, { steps: 6 });
-  await shot(page, '04-penalty-aiming');
+  await page.mouse.move(520, 280, { steps: 6 });
+  await shot(page, '03-penalty-aiming');
   await page.mouse.up();
-  await page.waitForTimeout(250);
-  await shot(page, '05-penalty-result');
-  await until(page, () => ['runup', 'react'].includes((window as unknown as Hooks).__game.penalty?.phase ?? ''));
-  await shot(page, '06-penalty-keeping');
+  await turn('save');
+  await shot(page, '04-penalty-saving');
 });
 
 test('7v7 vs computer: charge, fireball, save', async ({ browser }) => {
   const page = await (await browser.newContext(phone)).newPage();
   await page.goto('/');
-  await page.click('#play-match');
   await shot(page, '07-match-menu');
   // The live board needs a moment to show a move.
   await page.click('#edit-tactics');
@@ -145,12 +149,10 @@ test('Wi-Fi lobby and match', async ({ browser }) => {
   const hostPage = await (await browser.newContext(phone)).newPage();
   const joinPage = await (await browser.newContext(phone)).newPage();
   await hostPage.goto('/');
-  await hostPage.click('#play-match');
   await hostPage.click('#host-wifi');
   await hostPage.fill('#name', 'Atta');
   await hostPage.click('#name-ok');
   await joinPage.goto('/');
-  await joinPage.click('#play-match');
   await joinPage.click('#join-wifi');
   await joinPage.fill('#name', 'Sam');
   await joinPage.click('#name-ok');

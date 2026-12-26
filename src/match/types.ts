@@ -3,13 +3,13 @@
 
 import type { Zone } from '../duel/goal';
 
-export const HALF_W = 22;
-export const HALF_L = 33;
+export const HALF_W = 25;
+export const HALF_L = 38;
 export const GOAL_HALF = 3;
-export const BOX_HALF_W = 9;
-export const BOX_DEPTH = 8;
-export const SIX_HALF_W = 5;
-export const SIX_DEPTH = 3.5;
+export const BOX_HALF_W = 10;
+export const BOX_DEPTH = 9;
+export const SIX_HALF_W = 5.5;
+export const SIX_DEPTH = 4;
 export const PLAYER_R = 0.6;
 /** Radius players are drawn at (bigger than PLAYER_R so they read on a phone). Discs that look touching are touching. */
 export const DISC_R = 0.78;
@@ -19,7 +19,7 @@ export const TICK_HZ = 60;
 export const DT = 1 / TICK_HZ;
 
 export type Team = 0 | 1;
-export type MatchState = 'kickoff' | 'play' | 'duel' | 'goal' | 'ended';
+export type MatchState = 'kickoff' | 'play' | 'duel' | 'goal' | 'ended' | 'shootout';
 export type ShotArea = 'own' | 'long' | 'danger' | 'impossible';
 
 export interface Player {
@@ -89,8 +89,16 @@ export interface Input {
   my: number;
   pass: boolean;
   shoot: boolean;
+  /** Long ball over the top, and through ball into space: shown while held, played on release. */
+  long: boolean;
+  through: boolean;
+  /** Sets off fever, when the meter is full. */
+  fever: boolean;
   /** Dive during a save: zone index 0..5, 6 = stay, -1 none. */
   dive: number;
+  /** In a shootout: the spot in the goal the taker is aiming at (metres, see duel/goal.ts). */
+  ax: number;
+  ay: number;
 }
 
 export const SPRINT_AT = 0.95;
@@ -106,25 +114,21 @@ export function chargeToPower(seconds: number): number {
   return MIN_SHOT_POWER + (1 - MIN_SHOT_POWER) * Math.min(1, seconds / CHARGE_TIME);
 }
 
-/** Holding PASS longer than this starts filling the long-ball meter (shorter = a plain tap). */
-export const PASS_TAP = 0.18;
-/** Seconds of holding PASS to fill the meter. Released full = lofted long ball, otherwise a ground pass. */
-export const PASS_CHARGE_TIME = 0.8;
-
-/** Long-ball meter 0..1 after holding PASS for `seconds`. */
-export function passCharge(seconds: number): number {
-  return Math.min(1, Math.max(0, seconds - PASS_TAP) / (PASS_CHARGE_TIME - PASS_TAP));
-}
-
-/** Whether PASS held for `seconds` fills the meter: a long ball. */
-export function isLongBall(seconds: number): boolean {
-  return passCharge(seconds) >= 0.999;
-}
-
 /** A long ball looks for the teammate that way whose distance best matches this (metres): the far one. */
 export const LONG_BALL_RANGE = 40;
 
-export const NO_INPUT: Input = { mx: 0, my: 0, pass: false, shoot: false, dive: -1 };
+export const NO_INPUT: Input = {
+  mx: 0,
+  my: 0,
+  pass: false,
+  shoot: false,
+  long: false,
+  through: false,
+  fever: false,
+  dive: -1,
+  ax: 0,
+  ay: 1.1,
+};
 
 /** Moments worth a shout over the player: a give-and-go, a cut past a tackle, winning it straight back... */
 export const CALL_KINDS = ['onetwo', 'overlap', 'through', 'cut', 'intercept', 'winback', 'tackle', 'volley', 'block'] as const;
@@ -139,6 +143,7 @@ export type MatchEvent =
   | { type: 'save'; by: number }
   | { type: 'whistle'; long: boolean }
   | { type: 'lunge'; by: number }
+  | { type: 'fever'; team: Team }
   | { type: 'call'; by: number; kind: CallKind }
   | { type: 'bounce' };
 

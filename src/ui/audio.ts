@@ -177,6 +177,20 @@ export class Sfx {
     this.tone(990, 0.2, 'triangle', 0.14, 0.05);
   }
 
+  /** Fever starts: a rush of fire, a rising line, and the crowd on its feet. */
+  fever(): void {
+    this.burst(1, 'lowpass', 500, 0.55, 0.04, 2600);
+    this.burst(2.4, 'bandpass', 620, 0.6, 0.25, 980, 0.1);
+    [0, 5, 7, 12, 17].forEach((s, k) => this.tone(196 * Math.pow(2, s / 12), 0.28, 'sawtooth', 0.07, k * 0.075));
+    this.tone(70, 0.6, 'sine', 0.4, 0, 45);
+  }
+
+  /** Fever burns out. */
+  feverEnd(): void {
+    this.burst(0.6, 'lowpass', 1600, 0.25, 0.02, 200);
+    this.tone(330, 0.4, 'triangle', 0.08, 0, 130);
+  }
+
   /** Full-power fireball shot. */
   fireball(): void {
     this.burst(0.7, 'lowpass', 1800, 0.55, 0.01, 300);
@@ -202,11 +216,6 @@ export class Sfx {
 
   click(): void {
     this.tone(900, 0.05, 'sine', 0.12);
-  }
-
-  card(): void {
-    this.tone(660, 0.12, 'triangle', 0.15);
-    this.tone(990, 0.18, 'triangle', 0.12, 0.06);
   }
 
   fanfare(): void {

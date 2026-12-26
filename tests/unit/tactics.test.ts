@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { shareOut } from '../../src/match/ai/defence';
-import { passTargetFor } from '../../src/match/passing';
+import { pastLine, runLine } from '../../src/match/line';
+import { passTargetFor, throughBallFor } from '../../src/match/passing';
 import { MatchSim } from '../../src/match/sim';
 import {
   ATTACK_IDS,
@@ -53,7 +54,7 @@ describe('three layers of tactics', () => {
 
   it('no plan leaves the style exactly as it is', () => {
     const s = attackShape('direct', 'standard');
-    expect(s.jobs[3]!.x).toBe(-15);
+    expect(s.jobs[3]!.x).toBe(-17);
     expect(s.runners).toBe(2);
     // Both sides mirror each other whatever the plan.
     for (const a of ATTACK_IDS) {
@@ -236,10 +237,11 @@ describe('defence plans', () => {
     }
   });
 
-  it('nobody presses without a last man: someone stays goal-side of a striker left up the pitch', () => {
+  it('nobody presses without a last man: a striker left up the pitch is marked', () => {
     const { sim } = defendWith('press', 0, 10, 240, (s) => place(s, T + 5, 2, -8));
     const st = sim.players[T + 5];
-    expect([1, 2].some((r) => sim.players[r].y < st.y + 1 && Math.abs(sim.players[r].x - st.x) < 12)).toBe(true);
+    const marked = [1, 2].some((r) => sim.players[r].y < st.y + 1 && Math.abs(sim.players[r].x - st.x) < 12);
+    expect(marked).toBe(true);
   });
 
   it('shares out the marking for the least running', () => {
@@ -300,8 +302,115 @@ describe('the duel with a defender', () => {
   });
 });
 
+describe('playing along the last defender (there is no offside)', () => {
+  /** My 6 on the ball at halfway, my 5 up front at `y`; their back line at 15, their keeper at home. */
+  function upFront(y: number) {
+    const sim = new MatchSim({ duration: 60, difficulty: 1, seed: 3 });
+    sim.addHuman(0, 0, 'you');
+    for (let r = 1; r < T; r++) place(sim, r, -20 + r * 2, -15);
+    for (let r = 1; r < T; r++) place(sim, T + r, 14 + r, 5);
+    place(sim, T + 1, -14, 15);
+    place(sim, T + 2, 14, 15);
+    place(sim, T, 0, HALF_L - 1);
+    place(sim, 6, 0, 1);
+    place(sim, 5, 2, y);
+    giveBall(sim, 6);
+    sim.assignControl(true);
+    return sim;
+  }
+  const run = (sim: MatchSim, ticks: number, each: () => void = () => {}) => {
+    const ev: MatchEvent[] = [];
+    for (let k = 0; k < ticks; k++) {
+      each();
+      ev.push(...sim.step(new Map([[0, NO_INPUT]])));
+    }
+    return ev;
+  };
+
+  it('the line is the last defender but one, the ball, or halfway', () => {
+    const sim = upFront(20);
+    expect(runLine(sim.players, 0, sim.ball.y)).toBeCloseTo(15, 5);
+    expect(pastLine(sim.players, 5, sim.ball.y)).toBe(true);
+    // Level is not past it, nor is anyone behind the ball or in his own half.
+    place(sim, 5, 2, 15.2);
+    expect(pastLine(sim.players, 5, sim.ball.y)).toBe(false);
+    place(sim, 5, 2, 20);
+    expect(pastLine(sim.players, 5, 21)).toBe(false);
+    for (let r = 1; r < T; r++) place(sim, T + r, 0, -10);
+    place(sim, 5, 2, -2);
+    expect(pastLine(sim.players, 5, -20)).toBe(false);
+  });
+
+  it('a pass to someone past the line is just a pass: play goes on, and he can score', () => {
+    const sim = upFront(24);
+    sim.pass(6, 0, 0, 5);
+    while (sim.ball.owner < 0) {
+      const ev = run(sim, 1);
+      expect(sim.state).toBe('play');
+      expect(ev.some((x) => x.type === 'whistle')).toBe(false);
+    }
+    expect(sim.ball.owner).toBe(5);
+    expect(sim.shoot(5, 1, false, 1)).toBe(true);
+    expect(sim.state).toBe('duel');
+  });
+
+  it('PASS and THROUGH go where I point, past the line or not', () => {
+    const sim = upFront(20);
+    place(sim, 4, 12, 9);
+    expect(passTargetFor(sim.players, 6, 0.1, 0.9)).toBe(5);
+    expect(throughBallFor(sim.players, 6, 0.1, 0.9, () => false).to).toBe(5);
+  });
+
+  it('a computer teammate left past the line comes straight back', () => {
+    const sim = upFront(22);
+    sim.players[6].protect = 99;
+    let t = 0;
+    while (pastLine(sim.players, 5, sim.ball.y) && t++ < 200) run(sim, 1);
+    expect(t).toBeLessThan(110);
+  });
+
+  it('a defender goes with a man who stays past the line, but not with one who has only just strayed', () => {
+    /** They have the ball; their striker stands behind my back line. */
+    const nearest = (ticks: number) => {
+      const { sim } = defendWith('standard', 0, 6, 200);
+      const line = Math.min(sim.players[1].y, sim.players[2].y);
+      for (let t = 0; t < ticks; t++) {
+        place(sim, T + 5, 3, line - 6);
+        sim.step(new Map([[1, NO_INPUT]]));
+      }
+      const st = sim.players[T + 5];
+      return Math.min(...[1, 2, 3, 4, 6].map((r) => Math.hypot(sim.players[r].x - st.x, sim.players[r].y - st.y)));
+    };
+    expect(nearest(30)).toBeGreaterThan(4);
+    expect(nearest(180)).toBeLessThan(4);
+  });
+
+  it('attackers still time their runs: hardly ever past the line over whole matches, and play never stops for it', () => {
+    let past = 0;
+    let all = 0;
+    const states = new Set<string>();
+    for (let seed = 1; seed <= 6; seed++) {
+      const sim = new MatchSim({ duration: 120, difficulty: 1, seed });
+      while (sim.state !== 'ended') {
+        sim.step();
+        states.add(sim.state);
+        const o = sim.ball.owner;
+        if (sim.state !== 'play' || o < 0) continue;
+        const base = sim.teamOf(o) * T;
+        for (let i = base + 1; i < base + T; i++) {
+          if (i === o) continue;
+          all++;
+          if (pastLine(sim.players, i, sim.ball.y)) past++;
+        }
+      }
+    }
+    expect(past / all).toBeLessThan(0.03);
+    for (const s of states) expect(['kickoff', 'play', 'duel', 'goal', 'shootout', 'ended']).toContain(s);
+  }, 30_000);
+});
+
 describe('blocked shots', () => {
-  function shooter(power: number, at = 14) {
+  function shooter(power: number, at = HALF_L - 13) {
     const sim = new MatchSim({ duration: 60, difficulty: 1, seed: 6 });
     for (let r = 1; r < T; r++) place(sim, T + r, 18, -20 + r * 2);
     place(sim, 5, 0, at);
@@ -325,7 +434,7 @@ describe('blocked shots', () => {
   it('the other side of the goal is still open, and nothing stops a fireball', () => {
     expect(shooter(1).sim.state).toBe('duel');
     const sim = shooter(0.7).sim;
-    place(sim, 5, 0, 14);
+    place(sim, 5, 0, HALF_L - 13);
     giveBall(sim, 5);
     expect(sim.blocker(5, -1)).toBe(-1);
   });
@@ -401,5 +510,11 @@ describe('the match', () => {
       sim.pass(6, dx, dy, -1, long);
       expect(sim.ball.passTarget).toBe(shown);
     }
+    giveBall(sim, 6);
+    const v = viewFromSim(sim).players;
+    const shown = throughBallFor(v, 6, 0.5, 0.5, (j) => v[j].running);
+    sim.through(6, 0.5, 0.5);
+    expect(sim.ball.passTarget).toBe(shown.to);
+    expect(sim.passTo).toEqual({ x: shown.x, y: shown.y });
   });
 });
