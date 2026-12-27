@@ -3,9 +3,11 @@
 
 import type { Zone } from '../duel/goal';
 
-export const HALF_W = 25;
-export const HALF_L = 38;
+export const HALF_W = 27;
+export const HALF_L = 41;
 export const GOAL_HALF = 3;
+/** Pull on a ball in the air (m/s²). */
+export const GRAVITY = 12;
 export const BOX_HALF_W = 10;
 export const BOX_DEPTH = 9;
 export const SIX_HALF_W = 5.5;
@@ -70,6 +72,8 @@ export interface Duel {
   sx: number;
   sy: number;
   tick: number;
+  /** How much it bends, 0 = straight (see swipe.ts). */
+  bend: number;
   /** Shot power 0..1 (from how long SHOOT was held). 1 = fireball. */
   power: number;
   /** Ticks the ball takes to reach the goal (faster shots = fewer). */
@@ -92,6 +96,10 @@ export interface Input {
   /** Long ball over the top, and through ball into space: shown while held, played on release. */
   long: boolean;
   through: boolean;
+  /** A drag from SHOOT or LONG (see swipe.ts): which way, and how much it bends the ball. All 0 = a plain press. */
+  sx: number;
+  sy: number;
+  bend: number;
   /** Sets off fever, when the meter is full. */
   fever: boolean;
   /** Dive during a save: zone index 0..5, 6 = stay, -1 none. */
@@ -115,7 +123,7 @@ export function chargeToPower(seconds: number): number {
 }
 
 /** A long ball looks for the teammate that way whose distance best matches this (metres): the far one. */
-export const LONG_BALL_RANGE = 40;
+export const LONG_BALL_RANGE = 43;
 
 export const NO_INPUT: Input = {
   mx: 0,
@@ -124,6 +132,9 @@ export const NO_INPUT: Input = {
   shoot: false,
   long: false,
   through: false,
+  sx: 0,
+  sy: 0,
+  bend: 0,
   fever: false,
   dive: -1,
   ax: 0,
@@ -131,7 +142,7 @@ export const NO_INPUT: Input = {
 };
 
 /** Moments worth a shout over the player: a give-and-go, a cut past a tackle, winning it straight back... */
-export const CALL_KINDS = ['onetwo', 'overlap', 'through', 'cut', 'intercept', 'winback', 'tackle', 'volley', 'block'] as const;
+export const CALL_KINDS = ['onetwo', 'overlap', 'through', 'cut', 'intercept', 'winback', 'tackle', 'volley', 'block', 'slide'] as const;
 export type CallKind = (typeof CALL_KINDS)[number];
 
 export type MatchEvent =

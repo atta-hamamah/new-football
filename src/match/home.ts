@@ -130,8 +130,12 @@ const HOW_TO: [string, string][] = [
     'Left thumb runs, past the edge sprints. PASS goes to the teammate shown, THROUGH into space for a runner, LONG over the top. SHOOT: hold for power, aim with the stick. Flick back against your run to cut past a man.',
   ],
   [
+    'Bend it',
+    'Drag from SHOOT and the shot curves, left or right, the way you drew it. Drag from LONG for a long through ball that curves too.',
+  ],
+  [
     'Defend',
-    'Touch the man on the ball to win it. Tap SWITCH to change player, hold CHASE to go after the ball. A red glow means a lunge is coming at you. When they shoot, push the stick toward the ball and tap to dive.',
+    'Touch the man on the ball to win it. Hold CHASE (PASS) to hunt it down, tap SWITCH (SHOOT) to change player. TACKLE (LONG) is a sliding tackle: close enough and the ball is yours, miss and you are left on the ground. A red glow means a lunge is coming at you. When they shoot, push the stick toward the ball and tap to dive.',
   ],
   [
     'Tactics',
@@ -146,6 +150,9 @@ const HOW_TO: [string, string][] = [
     'Penalties: five each, then sudden death. Taking one: drag to aim, let go to shoot. In goal: watch his run-up and swipe to dive.',
   ],
 ];
+
+/** Google Play wants the policy reachable from inside the game too. The apps open it in the phone's browser. */
+const PRIVACY_URL = 'https://github.com/atta-hamamah/new-football/blob/main/PRIVACY.md';
 
 function showHowTo(stage: Stage): void {
   showScreen(
@@ -169,7 +176,7 @@ function showHowTo(stage: Stage): void {
           '←',
         ),
         h('h2', {}, 'How to play'),
-        h('span', {}),
+        h('a', { class: 'text-btn', id: 'privacy', href: PRIVACY_URL, target: '_blank' }, 'Privacy'),
       ),
       h('div', { class: 'howto' }, ...HOW_TO.map(([t, p]) => h('div', {}, h('b', {}, t), h('p', {}, p)))),
     ),

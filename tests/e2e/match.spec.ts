@@ -16,7 +16,8 @@ const view = (page: Page) => page.evaluate(() => (window as unknown as { __match
 
 async function openMatchMenu(page: Page) {
   await page.goto('/?speed=1');
-  await expect(page.locator('#play-cpu')).toBeVisible();
+  // A second page starting beside a running one takes a few seconds without a graphics card.
+  await expect(page.locator('#play-cpu')).toBeVisible({ timeout: 30_000 });
 }
 
 test('home is all about the match: no other modes, and how to play is a tap away', async ({ page }) => {
@@ -191,8 +192,9 @@ test('four equal buttons in a diamond, all under the thumb', async ({ page }) =>
     m.session.paused = true;
   });
   await expect(page.locator('.act.pass .off-ball')).toBeVisible();
-  await expect(page.locator('.act.pass .off-ball')).toHaveText('SWITCH');
-  await expect(page.locator('.act.shoot .off-ball')).toHaveText('CHASE');
+  await expect(page.locator('.act.pass .off-ball')).toHaveText('CHASE');
+  await expect(page.locator('.act.shoot .off-ball')).toHaveText('SWITCH');
+  await expect(page.locator('.act.long .off-ball')).toHaveText('TACKLE');
   await expect(page.locator('.act.shoot .on-ball')).toBeHidden();
   await page.screenshot({ path: 'test-results/match-defending-buttons.png' });
 });
@@ -215,6 +217,115 @@ test('fever: the flame fills up, burns when it is ready, and a tap sets the team
   await expect(page.locator('.fever-glow')).toHaveClass(/ours/);
   await page.screenshot({ path: 'test-results/match-fever.png' });
   await expect(page.locator('.fever-glow')).not.toHaveClass(/ours/, { timeout: 25_000 });
+});
+
+test('drag from SHOOT or LONG and the ball bends the way the finger went; a press is still a press', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#play-cpu').click();
+  await page.waitForFunction(() => (window as any).__match?.view?.state === 'kickoff');
+  /** My 6 on the ball at (x, y), nobody near, and every ball position from here on written down. */
+  const ready = (x: number, y: number) =>
+    page.evaluate(
+      ([x, y]) => {
+        const s = (window as any).__match.session.sim;
+        const put = (i: number, x: number, y: number) => Object.assign(s.players[i], { x, y, vx: 0, vy: 0 });
+        s.state = 'play';
+        s.duel = null;
+        s.passTo = null;
+        s.flight = null;
+        for (let r = 1; r < 7; r++) put(7 + r, -20 + r, -30);
+        put(3, -15, y - 5);
+        put(5, 10, y + 12);
+        put(6, x, y);
+        Object.assign(s.players[6], { protect: 60 });
+        Object.assign(s.ball, { owner: 6, lastTouch: 6, passTarget: -1, x, y: y + 0.9, z: 0, vz: 0, vx: 0, vy: 0, flying: false });
+        s.assignControl(true);
+        const w = window as any;
+        w.__path = [];
+        w.__kind = '';
+        if (s.__seen) return;
+        s.__seen = true;
+        const step = s.step.bind(s);
+        s.step = (i: unknown) => {
+          const e = step(i);
+          const kind = s.state === 'duel' ? 'shot' : s.flight ? 'lob' : s.ball.flying ? 'long' : '';
+          if (kind && (!w.__kind || w.__kind === kind)) {
+            w.__kind = kind;
+            w.__path.push([s.ball.x, s.ball.y]);
+          }
+          return e;
+        };
+      },
+      [x, y],
+    );
+  /** Presses a button `off` pixels from its middle, draws to (dx, dy) bowing `side` pixels out, and lets go. */
+  const draw = async (btn: string, dx: number, dy: number, side: number, off = 0) => {
+    const r = (await page.locator(`.act.${btn}`).boundingBox())!;
+    const [x0, y0] = [r.x + r.width / 2 + off, r.y + r.height / 2];
+    const l = Math.hypot(dx, dy);
+    await page.mouse.move(x0, y0);
+    await page.mouse.down();
+    for (let i = 1; i <= 12; i++) {
+      const k = i / 12;
+      const o = side * 4 * k * (1 - k);
+      const x = x0 + dx * k - (dy / l) * o;
+      // A finger cannot leave the screen.
+      expect(x).toBeLessThan(page.viewportSize()!.width);
+      await page.mouse.move(x, y0 + dy * k + (dx / l) * o);
+    }
+    await page.waitForTimeout(400);
+    await page.mouse.up();
+  };
+  /** What kind of ball it was and how far it bowed out (m, signed), once it has landed. */
+  const flown = async () => {
+    await page.waitForFunction(() => {
+      const w = window as any;
+      const s = w.__match.session.sim;
+      return w.__kind && s.state !== 'duel' && !s.flight && !s.ball.flying;
+    });
+    return page.evaluate(() => {
+      const w = window as any;
+      const q = w.__path as [number, number][];
+      const [a, z] = [q[0], q[q.length - 1]];
+      const l = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1;
+      let bow = 0;
+      for (const c of q) {
+        const o = ((c[1] - a[1]) * (z[0] - a[0]) - (c[0] - a[0]) * (z[1] - a[1])) / l;
+        if (Math.abs(o) > Math.abs(bow)) bow = o;
+      }
+      return { kind: w.__kind as string, bow };
+    });
+  };
+
+  await ready(0, 20);
+  await draw('shoot', 80, -20, -26);
+  const left = await flown();
+  await ready(0, 20);
+  await draw('shoot', 80, 20, 26);
+  const right = await flown();
+  expect([left.kind, right.kind]).toEqual(['shot', 'shot']);
+  for (const b of [left, right]) {
+    expect(Math.abs(b.bow)).toBeGreaterThan(1);
+    expect(Math.abs(b.bow)).toBeLessThan(2.6);
+  }
+  expect(Math.sign(left.bow)).toBe(-Math.sign(right.bow));
+
+  await ready(0, -12);
+  await draw('long', 40, -18, -10);
+  const lob = await flown();
+  expect(lob.kind).toBe('lob');
+  expect(Math.abs(lob.bow)).toBeGreaterThan(1.5);
+  expect(Math.abs(lob.bow)).toBeLessThan(5);
+
+  // Pressed near the edge of the button by a thumb that is not quite still.
+  await ready(0, 20);
+  await draw('shoot', 5, 4, 2, 24);
+  const shot = await flown();
+  expect(shot.kind).toBe('shot');
+  expect(Math.abs(shot.bow)).toBeLessThan(0.5);
+  await ready(0, -12);
+  await draw('long', 5, 4, 2, -24);
+  expect((await flown()).kind).toBe('long');
 });
 
 test('Wi-Fi: one phone hosts, another joins, both play the same match', async ({ browser }) => {

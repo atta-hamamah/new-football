@@ -8,7 +8,7 @@
 
 import type { MatchSim } from '../sim';
 import { runLine } from '../line';
-import { PASS_SPEED, SPRINT, toTeam, WALK } from '../sim';
+import { PASS_SPEED, SPRINT, STRIDE, toTeam, WALK } from '../sim';
 import { type AttackShape, attackShape, DEFENCES, type Job } from '../tactics';
 import { DT, HALF_L, HALF_W, PLAYERS_PER_TEAM, type Team } from '../types';
 import {
@@ -175,7 +175,7 @@ function anchorFor(role: number, job: Job, h: Pt, c: number, line: number, opps:
   // Near their box the forwards attack it: the 7 the near post, the far winger the far post,
   // the near winger stays wide for the ball down the line, the 4 waits at the edge for the cut-back.
   const box = BOX_SPOT[role]?.(h);
-  const k = box ? clamp((h.y - 8) / 12, 0, 1) : 0;
+  const k = box ? clamp((h.y - (HALF_L - 30)) / 12, 0, 1) : 0;
   if (box && k > 0) {
     x += (box.x - x) * k;
     y += (Math.min(box.y, job.top) - y) * k;
@@ -199,8 +199,8 @@ const BOX_SPOT: (((h: Pt) => Pt) | null)[] = [
   null,
   null,
   null,
-  (h) => (h.x < -4 ? { x: -15, y: Math.min(h.y + 3, HALF_L - 6) } : { x: -4, y: HALF_L - 6.5 }),
-  (h) => (h.x > 4 ? { x: 15, y: Math.min(h.y + 3, HALF_L - 6) } : { x: 4, y: HALF_L - 6.5 }),
+  (h) => (h.x < -4 ? { x: -16, y: Math.min(h.y + 3, HALF_L - 6) } : { x: -4, y: HALF_L - 6.5 }),
+  (h) => (h.x > 4 ? { x: 16, y: Math.min(h.y + 3, HALF_L - 6) } : { x: 4, y: HALF_L - 6.5 }),
   (h) => ({ x: clamp(h.x * 0.3, -4, 4), y: HALF_L - 5.5 }),
   (h) => ({ x: clamp(h.x * 0.4, -6, 6), y: HALF_L - 12 }),
 ];
@@ -526,7 +526,7 @@ export function planAttack(sim: MatchSim, team: Team, plan: TeamPlan): void {
     }
     // Change of pace: sprint when it matters, stride across the pitch, stroll into a yard of space.
     const d = dist(spot, me);
-    plan.speed[role] = d > 12 || (breaking && d > 5) ? SPRINT * 0.92 : d > 4 || help.includes(role) ? 8.2 : WALK * 0.8;
+    plan.speed[role] = d > 12 || (breaking && d > 5) ? SPRINT * 0.92 : d > 4 || help.includes(role) ? STRIDE : WALK * 0.8;
   }
 
   // Calling for it: whoever has worked himself free for the man on the ball shouts.

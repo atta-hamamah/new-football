@@ -8,7 +8,7 @@
 // has the least running to do, and stay goal-side and a little ball-side of their man.
 
 import type { MatchSim } from '../sim';
-import { SPRINT, toTeam, WALK } from '../sim';
+import { FLAT_OUT, SPRINT, STRIDE, toTeam, WALK } from '../sim';
 import { type DefenceDef, DEFENCES } from '../tactics';
 import { BOX_HALF_W, DT, HALF_L, HALF_W, PLAYERS_PER_TEAM, type Team } from '../types';
 import { type AiMove, clamp, dist, type Pt, readTime, seek, skillOf, type TeamPlan, timeTo } from './common';
@@ -20,12 +20,12 @@ const LINGER = 0.9;
 /** A lunge: crouch, then this fast for this long. */
 export const WINDUP = 0.16;
 export const LUNGE = 0.24;
-const LUNGE_SPEED = 14;
+const LUNGE_SPEED = 15.2;
 
 /** Speed that suits the distance to go: stroll, stride or sprint. */
 function pace(d: number, urgent: boolean): number {
   if (urgent && d > 3) return SPRINT;
-  return d > 10 ? SPRINT * 0.92 : d > 3.5 ? 8.3 : WALK * 0.85;
+  return d > 10 ? SPRINT * 0.92 : d > 3.5 ? STRIDE : WALK * 0.85;
 }
 
 /**
@@ -81,7 +81,9 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
   const straying = (i: number) => i !== carrier && sim.beyond[i] > 0 && sim.beyond[i] < LINGER;
 
   // --- who hunts, who covers ---
-  const humanNear = o ? P.some((q) => q.team === team && q.human >= 0 && q.stun <= 0 && Math.hypot(q.x - o.x, q.y - o.y) < 8) : false;
+  const humanNear = o
+    ? P.some((q, i) => q.team === team && q.human >= 0 && q.stun <= 0 && sim.down[i] <= 0 && Math.hypot(q.x - o.x, q.y - o.y) < 8)
+    : false;
   const engaged = swarm || danger || bt.y < def.engage;
   plan.press = engaged;
   let hunters = !o || o.role === 0 ? 0 : engaged ? def.hunters + (swarm ? 1 : 0) + (close && def.hunters < 2 ? 1 : 0) : 1;
@@ -143,14 +145,14 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
       if (Math.abs(a.x) < 12) back = Math.min(back, Math.max(a.y - 0.8, -HALF_L + 3.5));
     }
   }
-  const mid = clamp(back + 7.5 * def.depth, -HALF_L + 8, Math.max(back + 4, bt.y + 3));
+  const mid = clamp(back + 8 * def.depth, -HALF_L + 8, Math.max(back + 4, bt.y + 3));
   const slide = bt.x * 0.3;
   const home: Pt[] = [
     { x: 0, y: 0 },
-    { x: -7.4 * def.width + slide, y: back },
-    { x: 7.4 * def.width + slide, y: back },
-    { x: -12.5 * def.width + slide, y: mid + 0.5 },
-    { x: 12.5 * def.width + slide, y: mid + 0.5 },
+    { x: -8 * def.width + slide, y: back },
+    { x: 8 * def.width + slide, y: back },
+    { x: -13.5 * def.width + slide, y: mid + 0.5 },
+    { x: 13.5 * def.width + slide, y: mid + 0.5 },
     // The striker screens the pass back, and stays up for the counter.
     // Well off the ball either way: his job is the next pass, not this one.
     { x: bt.x * 0.25, y: engaged ? clamp(bt.y + 9, def.outlet, 24) : bt.y - 8 },
@@ -174,9 +176,12 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
     // A zone sees the run coming; a man-marker can only react to it.
     const see = def.man ? -0.3 : 0.35;
     const p = toTeam(team, q.x + q.vx * see, q.y + q.vy * see);
-    // Danger: near our goal, central, and near the ball.
+    // Danger: near our goal, central, near the ball, and most of all left alone behind the line.
     const threat =
-      clamp((6 - p.y) / 12, 0, 3) + (p.y < -HALF_L + 16 && Math.abs(p.x) < 11 ? 1.5 : 0) + clamp((14 - dist(p, bt)) / 14, 0, 1);
+      clamp((6 - p.y) / 12, 0, 3) +
+      (p.y < -HALF_L + 16 && Math.abs(p.x) < 11 ? 1.5 : 0) +
+      clamp((14 - dist(p, bt)) / 14, 0, 1) +
+      (sim.beyond[i] >= LINGER ? 2 : 0);
     if (def.man || p.y < Math.max(bt.y + 3, -6) || dist(p, bt) < 12) men.push({ i, p, threat });
   });
   const cost = free.map((r) => {
@@ -191,7 +196,7 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
       return near * 0.6 + far * (def.man ? 0.25 : 0.5) - threat * 4 - keep + 8;
     });
   });
-  const pick = free.length && men.length ? shareOut(cost, def.man ? 40 : 14) : free.map(() => -1);
+  const pick = free.length && men.length ? shareOut(cost, def.man ? 40 : 15) : free.map(() => -1);
   const deepest = men.reduce<(typeof men)[number] | null>((d, m) => (!d || m.p.y < d.p.y ? m : d), null);
   const tight = def.mark * [1.25, 1, 0.85][diff];
   const spot: Pt[] = [];
@@ -262,7 +267,7 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
     plan.spot[r] = toTeam(team, spot[r].x, spot[r].y);
     // Caught the wrong side of the ball, or his man is away: sprint back.
     const run = sim.brain[base + r].mark;
-    const away = run >= 0 && Math.hypot(P[run].vx, P[run].vy) > 8.6;
+    const away = run >= 0 && Math.hypot(P[run].vx, P[run].vy) > FLAT_OUT;
     plan.speed[r] = pace(d, (me.y > bt.y + 2 && spot[r].y < me.y - 2) || (away && d > 2.5) || (danger && d > 3));
   }
 }

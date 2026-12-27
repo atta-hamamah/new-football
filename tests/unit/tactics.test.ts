@@ -54,7 +54,7 @@ describe('three layers of tactics', () => {
 
   it('no plan leaves the style exactly as it is', () => {
     const s = attackShape('direct', 'standard');
-    expect(s.jobs[3]!.x).toBe(-17);
+    expect(s.jobs[3]!.x).toBe(-18.5);
     expect(s.runners).toBe(2);
     // Both sides mirror each other whatever the plan.
     for (const a of ATTACK_IDS) {
@@ -75,8 +75,8 @@ describe('three layers of tactics', () => {
     sim.setTactics(0, { style: 'direct', attack: 'fluid', defence: 'block' });
     sim.setTactics(1, { style: 'possession', attack: 'onetwo', defence: 'man' });
     const v = viewFromSim(sim);
-    Object.assign(v.players[2], { calling: true, running: true, lunging: false });
-    Object.assign(v.players[4], { sprinting: true, lunging: true });
+    Object.assign(v.players[2], { calling: true, running: true, lunging: false, down: true });
+    Object.assign(v.players[4], { sprinting: true, lunging: true, sliding: true });
     const events: MatchEvent[] = [
       { type: 'call', by: 5, kind: 'onetwo' },
       { type: 'lunge', by: 9 },
@@ -84,8 +84,8 @@ describe('three layers of tactics', () => {
     const back = decodeSnapshot(encodeSnapshot(v, events));
     expect(back.view.tactics).toEqual(v.tactics);
     back.view.players.forEach((p, i) => {
-      const { calling, running, lunging, sprinting, human } = v.players[i];
-      expect(p).toMatchObject({ calling, running, lunging, sprinting, human });
+      const { calling, running, lunging, sliding, down, sprinting, human } = v.players[i];
+      expect(p).toMatchObject({ calling, running, lunging, sliding, down, sprinting, human });
     });
     expect(back.events).toEqual(events);
   });
@@ -240,7 +240,8 @@ describe('defence plans', () => {
   it('nobody presses without a last man: a striker left up the pitch is marked', () => {
     const { sim } = defendWith('press', 0, 10, 240, (s) => place(s, T + 5, 2, -8));
     const st = sim.players[T + 5];
-    const marked = [1, 2].some((r) => sim.players[r].y < st.y + 1 && Math.abs(sim.players[r].x - st.x) < 12);
+    // Usually 2 or 3, but the 4 may be the one who has dropped in behind him.
+    const marked = [1, 2, 6].some((r) => sim.players[r].y < st.y + 1 && Math.abs(sim.players[r].x - st.x) < 12);
     expect(marked).toBe(true);
   });
 
@@ -371,18 +372,21 @@ describe('playing along the last defender (there is no offside)', () => {
 
   it('a defender goes with a man who stays past the line, but not with one who has only just strayed', () => {
     /** They have the ball; their striker stands behind my back line. */
-    const nearest = (ticks: number) => {
-      const { sim } = defendWith('standard', 0, 6, 200);
-      const line = Math.min(sim.players[1].y, sim.players[2].y);
+    const { sim } = defendWith('standard', 0, 6, 200);
+    const line = Math.min(sim.players[1].y, sim.players[2].y);
+    /** How close anyone comes to him in that time. */
+    const closest = (ticks: number) => {
+      let near = Infinity;
       for (let t = 0; t < ticks; t++) {
         place(sim, T + 5, 3, line - 6);
         sim.step(new Map([[1, NO_INPUT]]));
+        const st = sim.players[T + 5];
+        near = Math.min(near, ...[1, 2, 3, 4, 6].map((r) => Math.hypot(sim.players[r].x - st.x, sim.players[r].y - st.y)));
       }
-      const st = sim.players[T + 5];
-      return Math.min(...[1, 2, 3, 4, 6].map((r) => Math.hypot(sim.players[r].x - st.x, sim.players[r].y - st.y)));
+      return near;
     };
-    expect(nearest(30)).toBeGreaterThan(4);
-    expect(nearest(180)).toBeLessThan(4);
+    expect(closest(30)).toBeGreaterThan(4);
+    expect(closest(150)).toBeLessThan(3);
   });
 
   it('attackers still time their runs: hardly ever past the line over whole matches, and play never stops for it', () => {

@@ -553,13 +553,13 @@ describe('defending', () => {
     expect(sim.ball.owner).not.toBe(them);
   });
 
-  it('tap PASS: switch to the player nearest the ball (the next one if that is me)', () => {
+  it('tap SHOOT without the ball: switch to the player nearest it (the next one if that is me)', () => {
     const sim = defend();
     sim.players[T + 3].protect = 100; // nobody wins the ball during this test
     const h = sim.humans.get(0)!;
     expect(h.controlled).toBe(4);
     const tap = () => {
-      sim.step(new Map([[0, { ...NO_INPUT, pass: true }]]));
+      sim.step(new Map([[0, { ...NO_INPUT, shoot: true }]]));
       sim.step(new Map([[0, NO_INPUT]]));
     };
     tap();
@@ -572,11 +572,11 @@ describe('defending', () => {
     expect(h.controlled).toBe(4);
   });
 
-  it.each(['pass', 'shoot'] as const)('hold %s without the ball: my player sprints at it', (button) => {
+  it('hold PASS without the ball: my player sprints at it', () => {
     const sim = defend();
     sim.players[T + 3].protect = 100;
     const h = sim.humans.get(0)!;
-    for (let t = 0; t < 30; t++) sim.step(new Map([[0, { ...NO_INPUT, [button]: true }]]));
+    for (let t = 0; t < 30; t++) sim.step(new Map([[0, { ...NO_INPUT, pass: true }]]));
     // Holding doesn't switch: the same player chases.
     expect(h.controlled).toBe(4);
     const me = sim.players[4];
@@ -586,6 +586,108 @@ describe('defending', () => {
     expect(me.sprinting).toBe(true);
     expect(sp).toBeGreaterThan(7);
     expect(((b.x - me.x) * me.vx + (b.y - me.y) * me.vy) / (d * sp)).toBeGreaterThan(0.8);
+  });
+
+  describe('the sliding tackle (LONG without the ball)', () => {
+    /** I am `gap` metres behind their man, who stands still. LONG tapped, then `ticks` more. Everyone else is far off. */
+    function slideFrom(gap: number, ticks: number, their: (t: number) => Partial<Input> = () => ({}), mine: Partial<Input> = {}) {
+      const sim = defend();
+      sim.addHuman(1, 1, 'them');
+      const me = sim.humans.get(0)!.controlled;
+      const them = T + 3;
+      const clear = () => {
+        for (const p of sim.players) {
+          const i = sim.players.indexOf(p);
+          if (i !== me && i !== them && p.role) place(sim, i, p.team ? -20 : 20, p.role * 4 - 12);
+        }
+      };
+      place(sim, me, 4, -gap);
+      const speed: number[] = [];
+      const calls: string[] = [];
+      let won = -1;
+      for (let t = 0; t <= ticks; t++) {
+        clear();
+        const evs = sim.step(
+          new Map([
+            [0, { ...NO_INPUT, ...mine, long: t === 0 }],
+            [1, { ...NO_INPUT, ...their(t) }],
+          ]),
+        );
+        for (const e of evs) if (e.type === 'call') calls.push(e.kind);
+        speed.push(Math.hypot(sim.players[me].vx, sim.players[me].vy));
+        if (won < 0 && sim.ball.owner === me) won = t;
+      }
+      return { sim, me, them, speed, won, calls };
+    }
+
+    it('close enough, he throws himself at the ball and it is his; the other man is left standing', () => {
+      const { sim, me, them, won, calls } = slideFrom(4.5, 20);
+      expect(won).toBeGreaterThan(4);
+      expect(won).toBeLessThan(20);
+      expect(calls).toContain('slide');
+      expect(sim.ball.owner).toBe(me);
+      expect(sim.players[them].stun).toBeGreaterThan(0);
+      // Soon on his feet with the ball: no price to pay.
+      expect(sim.down[me]).toBeLessThan(0.4);
+    });
+
+    it('too far off, he slides a short way, misses, and hardly moves for a moment', () => {
+      const { sim, me, speed, won } = slideFrom(11, 45, undefined, { my: 1 });
+      expect(won).toBe(-1);
+      expect(Math.max(...speed)).toBeGreaterThan(14);
+      // Under 4 m of slide and a little to stop, however hard I push the stick.
+      expect(sim.players[me].y).toBeGreaterThan(-11 + 3);
+      expect(sim.players[me].y).toBeLessThan(-11 + 6);
+      expect(speed[40]).toBeLessThan(3);
+      expect(sim.down[me]).toBeGreaterThan(0);
+    });
+
+    it('on the ground he can not win it, slide again or be hurried; then he is up and running', () => {
+      const { sim, me, them } = slideFrom(11, 30);
+      // Their man runs right into him.
+      place(sim, them, sim.players[me].x, sim.players[me].y + 1.4);
+      Object.assign(sim.ball, { x: sim.players[them].x, y: sim.players[them].y });
+      sim.step(new Map([[0, { ...NO_INPUT, long: true }]]));
+      expect(sim.ball.owner).toBe(them);
+      expect(sim.slideT[me]).toBe(0);
+      place(sim, them, 4, 30);
+      for (let t = 0; t < 75; t++) sim.step(new Map([[0, { ...NO_INPUT, pass: true }]]));
+      expect(sim.down[me]).toBe(0);
+      expect(Math.hypot(sim.players[me].vx, sim.players[me].vy)).toBeGreaterThan(9);
+    });
+
+    it('a cut at the right moment leaves him sliding past', () => {
+      // Running across him, then back the other way as he comes in.
+      const { sim, them, won } = slideFrom(5, 24, (t) => ({ mx: t < 9 ? 1 : -1 }));
+      expect(won).toBe(-1);
+      expect(sim.ball.owner).toBe(them);
+    });
+
+    it('cuts out a pass he gets a leg to', () => {
+      const sim = defend();
+      const me = sim.humans.get(0)!.controlled;
+      place(sim, me, 4, -4);
+      place(sim, T + 3, -8, -1);
+      Object.assign(sim.ball, { owner: -1, lastTouch: T + 3, passTarget: T + 4, x: 1.5, y: -1, vx: 10, vy: 0 });
+      sim.passPace = 10;
+      place(sim, T + 4, 16, -1);
+      sim.step(new Map([[0, { ...NO_INPUT, long: true }]]));
+      for (let t = 0; t < 20 && sim.ball.owner < 0; t++) sim.step(new Map([[0, NO_INPUT]]));
+      expect(sim.ball.owner).toBe(me);
+    });
+
+    it('is only for when they have it: with the ball LONG is a long ball, and it never kicks the ball I just won', () => {
+      const { sim, me } = slideFrom(4.5, 20);
+      expect(sim.ball.owner).toBe(me);
+      expect(sim.slide(me)).toBe(false);
+      const held = defend();
+      held.addHuman(1, 1, 'them');
+      const i = held.humans.get(0)!.controlled;
+      place(held, i, 4, -4);
+      for (let t = 0; t < 40; t++) held.step(new Map([[0, { ...NO_INPUT, long: true }]]));
+      held.step(new Map([[0, NO_INPUT]]));
+      expect(held.ball.owner).toBe(i);
+    });
   });
 });
 
@@ -721,11 +823,16 @@ describe('off the ball: roles and tactics', () => {
 
   it('possession comes close to show for the ball; direct stretches the defence', () => {
     const spread = (t: Tactic) => {
-      const { me, mates } = settle(t);
-      return {
-        near: mates.reduce((s, p) => s + Math.hypot(p.x - me.x, p.y - me.y), 0) / mates.length,
-        top: Math.max(...mates.map((p) => p.y)),
-      };
+      const { sim, me, mates } = settle(t);
+      // Over a couple of seconds: at any one moment somebody may be at the end of a run.
+      let near = 0;
+      let top = 0;
+      for (let k = 0; k < 120; k++) {
+        sim.step(new Map([[0, NO_INPUT]]));
+        near += mates.reduce((s, p) => s + Math.hypot(p.x - me.x, p.y - me.y), 0) / mates.length / 120;
+        top += Math.max(...mates.map((p) => p.y)) / 120;
+      }
+      return { near, top };
     };
     const pos = spread('possession');
     const bal = spread('balanced');

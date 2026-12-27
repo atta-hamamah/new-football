@@ -3,12 +3,14 @@
 // Right side: four buttons in a diamond, like a console pad: PASS at the bottom, SHOOT on the left,
 // LONG ball on the right, THROUGH ball on top. Hold SHOOT to charge; the stick picks where the shot goes.
 // LONG and THROUGH show their target while held and are played when let go.
-// Without the ball: PASS switches player, SHOOT (held) chases it.
+// Dragged from the button, SHOOT and LONG bend: the ball curves to the side the finger did (see swipe.ts).
+// Without the ball: PASS (held) chases it, SHOOT switches player, LONG is a sliding tackle.
 // FEVER, top right: fills up as the team plays well, and burns when it is ready to be tapped.
 // Defending a shot: push the stick toward the ball and tap any button to dive.
 
 import { haptic } from '../ui/audio';
 import { h } from '../ui/dom';
+import { type Pt, readSwipe, type Swipe } from './swipe';
 import { type Input, NO_INPUT, SPRINT_AT } from './types';
 
 const STICK_R = 60;
@@ -23,16 +25,20 @@ const BALL = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="2.3" fill
 /** Each button: what it does with the ball, and without it (null: nothing). */
 const ACTIONS: Record<Action, { icon: string; label: string; off: { icon: string; label: string } | null }> = {
   through: { icon: icon(BALL(12, 20) + '<path d="M12 15V4M7 9l5-5 5 5"/>'), label: 'THROUGH', off: null },
-  long: { icon: icon(BALL(4, 18) + '<path d="M6 13C9 5 16 5 20 13M20 7.5V13h-5.500"/>'), label: 'LONG', off: null },
+  long: {
+    icon: icon(BALL(4, 18) + '<path d="M6 13C9 5 16 5 20 13M20 7.5V13h-5.500"/>'),
+    label: 'LONG',
+    off: { icon: icon(BALL(20, 18) + '<path d="M3 7l6 4 3 5h4M3 13l3 2M3 19h9"/>'), label: 'TACKLE' },
+  },
   shoot: {
     icon: icon('<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="3.200" fill="currentColor" stroke="none"/>'),
     label: 'SHOOT',
-    off: { icon: icon('<path d="M4 6l6 6-6 6M12 6l6 6-6 6"/>'), label: 'CHASE' },
+    off: { icon: icon('<path d="M4 9h14M14 5l4 4-4 4M20 15H6M10 19l-4-4 4-4"/>'), label: 'SWITCH' },
   },
   pass: {
     icon: icon(BALL(4, 12) + '<path d="M9 12h11M15 7l5 5-5 5"/>'),
     label: 'PASS',
-    off: { icon: icon('<path d="M4 9h14M14 5l4 4-4 4M20 15H6M10 19l-4-4 4-4"/>'), label: 'SWITCH' },
+    off: { icon: icon('<path d="M4 6l6 6-6 6M12 6l6 6-6 6"/>'), label: 'CHASE' },
   },
 };
 
@@ -49,6 +55,9 @@ const FLAME = icon(
   '<path d="M13.200 2c.4 3.400-3.700 5.200-3.900 9.200-.1 1.300.3 2.300.9 3-1.500-.5-2.400-1.900-2.400-3.700C6.200 11.900 5.300 13.900 5.300 16c0 3.500 3 6 6.700 6s6.700-2.600 6.700-6.300c0-3.100-1.500-4.700-2.900-6.700C14.600 7.200 13.500 5 13.200 2z" fill="currentColor" stroke="none"/>',
 );
 
+/** The buttons a curve can be drawn from. */
+const BENDS: readonly Action[] = ['shoot', 'long'];
+
 export class Controls {
   readonly el: HTMLElement;
   private readonly base: HTMLElement;
@@ -58,6 +67,10 @@ export class Controls {
   private readonly down: Record<Action, boolean> = { pass: false, shoot: false, long: false, through: false };
   private readonly fever: HTMLButtonElement;
   private feverDown = false;
+  /** The curve being drawn from SHOOT or LONG: the finger's path on the screen, and what it comes to. */
+  private path: Pt[] = [];
+  private swipe: Swipe | null = null;
+  private readonly trail = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   /** Buttons tapped since the last read: a tap that comes and goes between two frames still counts. */
   private readonly tapped = new Set<Action | 'fever'>();
   private readonly diveHint: HTMLElement;
@@ -104,6 +117,8 @@ export class Controls {
       this.diveHint,
       this.kickHint,
     );
+    this.trail.setAttribute('class', 'swipe-trail');
+    this.el.append(this.trail);
 
     this.fever.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -120,7 +135,7 @@ export class Controls {
     this.el.addEventListener('pointermove', (e) => this.onMove(e));
     this.el.addEventListener('pointerup', (e) => this.onUp(e));
     this.el.addEventListener('pointercancel', (e) => this.onUp(e));
-    const hold = (btn: HTMLButtonElement, set: (v: boolean) => void) => {
+    const hold = (btn: HTMLButtonElement, set: (v: boolean, at?: Pt) => void) => {
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         btn.setPointerCapture?.(e.pointerId);
@@ -128,7 +143,7 @@ export class Controls {
           this.commitDive();
           return;
         }
-        set(true);
+        set(true, { x: e.clientX, y: e.clientY });
         btn.classList.add('down');
         haptic(8);
       });
@@ -140,13 +155,34 @@ export class Controls {
       btn.addEventListener('pointercancel', up);
     };
     for (const a of Object.keys(this.buttons) as Action[]) {
-      hold(this.buttons[a], (v) => {
+      hold(this.buttons[a], (v, at) => {
         this.down[a] = v;
-        if (v) this.tapped.add(a);
+        if (!v) this.trail.classList.remove('on');
+        else {
+          this.tapped.add(a);
+          // What was drawn last stays until the next press: the shot is taken on letting go.
+          this.swipe = null;
+          // From where the finger came down, so a press near the edge of the button is still just a press.
+          this.path = at ? [at] : [];
+        }
       });
     }
+    for (const a of BENDS) this.buttons[a].addEventListener('pointermove', (e) => this.draw(a, e));
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('keyup', this.onKeyUp);
+  }
+
+  /** The finger moves with SHOOT or LONG held: a curve is being drawn. */
+  private draw(a: Action, e: PointerEvent): void {
+    if (!this.down[a] || this.diving) return;
+    // Every point the finger went through, not just the one at this frame.
+    const all = e.getCoalescedEvents?.() ?? [];
+    for (const p of all.length ? all : [e]) this.path.push({ x: p.clientX, y: p.clientY });
+    // Screen to pitch axes, as for the stick.
+    this.swipe = readSwipe(this.path.map((p) => ({ x: p.y * this.flip, y: p.x * this.flip })));
+    this.trail.classList.toggle('on', !!this.swipe);
+    this.trail.dataset.of = a;
+    this.trail.innerHTML = `<polyline points="${this.path.map((p) => `${p.x.toFixed(0)},${p.y.toFixed(0)}`).join(' ')}"/>`;
   }
 
   destroy(): void {
@@ -193,6 +229,12 @@ export class Controls {
   /** Lights up THROUGH while there is a good one to play. */
   setRunner(on: boolean): void {
     this.buttons.through.classList.toggle('hot', on);
+  }
+
+  /** The TACKLE button: glows when a slide would get there, fades while he is still getting up from the last one. */
+  setTackle(on: boolean, down: boolean): void {
+    this.buttons.long.classList.toggle('reach', on && !down);
+    this.buttons.long.classList.toggle('resting', down);
   }
 
   /** Shows "tap PASS to kick off" while it's my kickoff. */
@@ -247,6 +289,8 @@ export class Controls {
   }
 
   private readonly onKey = (e: KeyboardEvent) => {
+    // A key has no curve to it.
+    if (['k', 'l'].includes(e.key.toLowerCase())) this.swipe = null;
     this.keys.add(e.key.toLowerCase());
     if (this.diving && [' ', 'j', 'k', 'l', 'i'].includes(e.key.toLowerCase())) this.commitDive();
   };
@@ -279,6 +323,9 @@ export class Controls {
       shoot: !this.diving && (pressed('shoot') || k.has('k')),
       long: !this.diving && (pressed('long') || k.has('l')),
       through: !this.diving && (pressed('through') || k.has('i')),
+      sx: this.swipe?.x ?? 0,
+      sy: this.swipe?.y ?? 0,
+      bend: this.swipe?.bend ?? 0,
       fever: this.feverDown || this.tapped.has('fever') || k.has('f'),
       dive: this.dive,
     };

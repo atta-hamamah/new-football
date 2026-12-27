@@ -439,6 +439,7 @@ button {
   font-size: 14px;
   font-weight: 800;
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);
+  text-decoration: none;
 }
 
 .chips {
@@ -746,8 +747,19 @@ button {
   background: color-mix(in srgb, var(--tone) 78%, #0c1122);
 }
 
-/* A teammate is away: play him in. */
-.act.through.hot .act-face {
+/* Without the ball LONG is the sliding tackle, in a colour of its own. */
+.defending .act.long {
+  --tone: #ffb03a;
+}
+
+/* On the ground after a miss. */
+.defending .act.long.resting {
+  opacity: 0.38;
+}
+
+/* A teammate is away: play him in. Or the ball is there to be won. */
+.act.through.hot .act-face,
+.defending .act.long.reach .act-face {
   box-shadow:
     0 8px 20px rgba(0, 0, 0, 0.42),
     0 0 22px color-mix(in srgb, var(--tone) 75%, transparent);
@@ -766,6 +778,41 @@ button {
   background: conic-gradient(#ffd34d calc(var(--charge) * 100%), rgba(255, 255, 255, 0.16) 0);
   -webkit-mask: radial-gradient(closest-side, transparent 84%, #000 86%);
   mask: radial-gradient(closest-side, transparent 84%, #000 86%);
+}
+
+/* The curve drawn from SHOOT or LONG, under the finger. */
+.swipe-trail {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none !important;
+  transition: opacity 0.2s;
+}
+
+.swipe-trail.on {
+  opacity: 1;
+}
+
+/* Without the ball there is nothing to bend. */
+.defending .swipe-trail.on {
+  opacity: 0;
+}
+
+.swipe-trail polyline {
+  fill: none;
+  stroke: #ff8fd0;
+  stroke-width: 9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.75;
+  filter: drop-shadow(0 0 7px #ff8fd0);
+}
+
+.swipe-trail[data-of='shoot'] polyline {
+  stroke: #ff5d74;
+  filter: drop-shadow(0 0 7px #ff5d74);
 }
 
 .act.shoot.full .act-ring {

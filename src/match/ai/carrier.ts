@@ -2,6 +2,7 @@
 
 import type { MatchSim } from '../sim';
 import { DRIBBLE_MULT, SPRINT, toTeam, WALK } from '../sim';
+import { MAX_BEND } from '../swipe';
 import { DT, HALF_L, HALF_W, shotArea, type Team } from '../types';
 import { throughBallFor } from '../passing';
 import { bestPass, clearance, onTheBreak, shapeOf } from './attack';
@@ -29,8 +30,9 @@ export function carrierThink(sim: MatchSim, i: number): AiMove {
   // Somebody is going in for the ball: step away from it, if he sees it in time.
   if (near.j >= 0 && near.d < 3.4) {
     const q = sim.players[near.j];
-    const coming = sim.brain[near.j].windup > 0 || (q.human >= 0 && closing > 4 && near.d < 2.8);
-    if (coming && sim.rng.chance([0.015, 0.05, 0.1][skill])) {
+    const slide = sim.slideT[near.j] > 0;
+    const coming = slide || sim.brain[near.j].windup > 0 || (q.human >= 0 && closing > 4 && near.d < 2.8);
+    if (coming && sim.rng.chance((slide ? [0.01, 0.035, 0.065] : [0.015, 0.05, 0.1])[skill])) {
       const dx = (p.x - q.x) / near.d;
       const dy = (p.y - q.y) / near.d;
       // Square of him, whichever way is nearer their goal and inside the pitch.
@@ -46,14 +48,18 @@ export function carrierThink(sim: MatchSim, i: number): AiMove {
     const keeper = sim.players[sim.keeperOf((1 - team) as Team)];
     const kx = toTeam(team, keeper.x, keeper.y).x;
     // The post the keeper is further from, unless a defender is in the way: then the other one, or none.
-    const pickCol = (): -1 | 1 | null => {
+    const aim = (): { col: -1 | 1; bend: number } | null => {
       const away = kx > 0.4 ? -1 : kx < -0.4 ? 1 : sim.rng.chance(0.5) ? -1 : 1;
       // Columns are in pitch coordinates; team 1 attacks the other way.
       const col = (team === 0 ? away : -away) as -1 | 1;
-      if (sim.blocker(i, col) < 0) return col;
-      return sim.blocker(i, -col as -1 | 1) < 0 ? (-col as -1 | 1) : null;
+      const posts = [col, -col as -1 | 1];
+      for (const c of posts) if (sim.blocker(i, c) < 0) return { col: c, bend: 0 };
+      // Both ways shut: the better ones bend it round him.
+      if (sim.rng.chance([0, 0.3, 0.6][skill]))
+        for (const c of posts) for (const bend of [MAX_BEND, -MAX_BEND]) if (sim.blocker(i, c, 0.7, bend) < 0) return { col: c, bend };
+      return null;
     };
-    const post = pickCol();
+    const post = aim();
     const pass = bestPass(sim, i);
     if (area === 'impossible' || area === 'danger') {
       // A tight angle and a teammate unmarked in the middle: square it.
@@ -61,7 +67,7 @@ export function carrierThink(sim: MatchSim, i: number): AiMove {
       if (square) sim.pass(i, 0, 0, pass.j, pass.lofted);
       // Bodies in the way: work half a yard first, or hit it anyway when there is no time left.
       else if (post !== null || (near.d < 1.9 && sim.rng.chance(0.4)))
-        sim.shoot(i, post ?? 1, sim.rng.chance(0.5), 0.55 + sim.rng.next() * 0.43);
+        sim.shoot(i, post?.col ?? 1, sim.rng.chance(0.5), 0.55 + sim.rng.next() * 0.43, post?.bend);
       else if (pass.j >= 0 && pass.score > 3) sim.pass(i, 0, 0, pass.j, pass.lofted);
       else return dribble(sim, i, pt, false);
       return { vx: 0, vy: 0 };
@@ -74,7 +80,7 @@ export function carrierThink(sim: MatchSim, i: number): AiMove {
     const hot = sim.fever.on(team);
     const range = area === 'long' && pt.y > HALF_L - (hot ? 24 : 19) && Math.abs(pt.x) < (hot ? 15 : 12) && near.d > 1.6;
     if (range && post !== null && sim.rng.chance(hot || sight > 1.4 ? 0.65 : 0.25)) {
-      sim.shoot(i, post, sim.rng.chance(0.4), 0.7 + sim.rng.next() * 0.3);
+      sim.shoot(i, post.col, sim.rng.chance(0.4), 0.7 + sim.rng.next() * 0.3, post.bend);
       return { vx: 0, vy: 0 };
     }
     // Someone on the shoulder of the last man and a gap to play him into: slip it through.

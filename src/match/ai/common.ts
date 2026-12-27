@@ -169,7 +169,7 @@ export function laneGap(ax: number, ay: number, bx: number, by: number, ex: numb
 const REACH = 1;
 /** Seconds before a defender starts moving for a pass, and how fast he gets across to it. */
 const READ = 0.28;
-const STEP = 9.2;
+const STEP = 10;
 
 /**
  * How clear a ground pass a→b is of a team's players: metres by which the nearest one misses it,
@@ -242,7 +242,7 @@ export function holdRun(sim: MatchSim, i: number, m: AiMove, edge: number, acros
   v.y = most;
   if (across && speed > WALK) {
     const side = Math.abs(across) < 0.6 ? 0 : Math.sign(across);
-    v.x = side * Math.min(Math.sqrt(Math.max(0, speed * speed - most * most)), 8.1, Math.abs(across) * 2.5);
+    v.x = side * Math.min(Math.sqrt(Math.max(0, speed * speed - most * most)), 8.8, Math.abs(across) * 2.5);
   }
   const w = toTeam(p.team, v.x, v.y);
   return { ...m, vx: w.x, vy: w.y };

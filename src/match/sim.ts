@@ -7,7 +7,8 @@ import { Shootout } from '../shootout/shootout';
 import { type AiMove, aiThink, type Brain, newBrain, newPlan, onPass, type RunKind, type TeamPlan } from './ai';
 import { Fever, FEVER_SPEED } from './fever';
 import { pastLine, runLine } from './line';
-import { passTargetFor, throughBallFor } from './passing';
+import { lobTime, passTargetFor, throughBallFor } from './passing';
+import { alongBend, MAX_BEND, postOf, postX, swipeIn } from './swipe';
 import { ATTACK_IDS, DEFAULT_TACTICS, DEFENCE_IDS, type TeamTactics } from './tactics';
 import {
   attackGoalY,
@@ -33,19 +34,24 @@ import {
   CHARGE_TIME,
   chargeToPower,
   FIREBALL,
+  GRAVITY,
 } from './types';
 
-export const WALK = 7.4;
-export const SPRINT = 11.1;
+export const WALK = 8.1;
+export const SPRINT = 12.1;
+/** In between: a computer player crossing the pitch in good time, without sprinting. */
+export const STRIDE = 9;
+/** Faster than this counts as sprinting flat out: it tires him, and he watches where he runs, not the ball. */
+export const FLAT_OUT = 9.4;
 /** A sprint with the ball is this much slower: a defender without it can catch the carrier. */
 export const DRIBBLE_MULT = 0.87;
 /** Top speed of your player when not sprinting (the computer moves at WALK)... */
-export const JOG = 9.2;
+export const JOG = 10;
 /** ...and with the ball: slower, but still under a sprint with it. */
-export const DRIBBLE_JOG = 7.8;
+export const DRIBBLE_JOG = 8.5;
 /** How fast (rad/s) a sprint can turn: wider than walking, which turns at once. Wider still with the ball. */
-const SPRINT_TURN = 4.5;
-const SPRINT_TURN_BALL = 3;
+const SPRINT_TURN = 4.9;
+const SPRINT_TURN_BALL = 3.3;
 const PICKUP = 1.15;
 /** ...and for the other team to cut out a pass at full speed: it has to be hit almost at them, not just near them. */
 const CUT_OUT = 0.85;
@@ -63,9 +69,8 @@ const STUN = 0.35;
 /** Rolling friction: dv/dt = -(FRICTION_K * v + FRICTION_C). */
 const FRICTION_K = 0.6;
 const FRICTION_C = 3.2;
-const GRAVITY = 12;
 /** Every ground pass travels at this speed (m/s), whatever the distance, until someone takes it. */
-export const PASS_SPEED = 27;
+export const PASS_SPEED = 29;
 /**
  * A through ball is hit hard and dies away over the last part of its way, down to this share of its pace, so the
  * runner chases it and catches it as it slows. The factor makes it get there just before he does.
@@ -84,28 +89,50 @@ const STRIKE_REACH = 1.8;
 /** How fast (rad/s) a long ball bends towards its receiver while in the air. */
 const HOMING = 1.6;
 /** How quickly computer players can change speed (m/s2), easy to hard: turn one the wrong way and he is slow to recover. */
-const AI_ACCEL = [30, 37, 43];
+const AI_ACCEL = [33, 40, 47];
 /** How fast (rad/s) computer players turn to face something. */
 const AI_TURN = 11;
 /**
  * The cut: flick the stick back against your run with the ball and it is dragged away in the new direction,
  * out of reach of a tackle for a moment. This fast, for this long (seconds), then not again for a while.
  */
-const CUT_SPEED = 9.7;
+const CUT_SPEED = 10.6;
 const CUT_TIME = 0.2;
 const CUT_GUARD = 0.32;
 const CUT_COOLDOWN = 1.3;
 /** Seconds of flat-out sprinting that empty a computer player's legs, and of easing off that fill them again. */
 const TIRE = 6;
 const REST = 9;
+/**
+ * The sliding tackle (LONG without the ball): he throws himself at the ball, this fast at first and at the end, for
+ * this long (seconds), with a leg out in front (m). About 3.5 m in all.
+ */
+const SLIDE_FAST = 15.5;
+const SLIDE_SLOW = 8.5;
+export const SLIDE_TIME = 0.28;
+const SLIDE_LEG = 0.25;
+/** Missed: he is on the ground, next to no speed and no tackle for this long (seconds), up again over the last part of it. */
+const DOWN_TIME = 1.1;
+const DOWN_UP = 0.35;
+const DOWN_SPEED = 0.16;
+/** He won it: just the time to get to his feet with the ball (seconds). */
+const GET_UP = 0.4;
+/** Beaten by a slide, a man takes this much longer to get going again (seconds). */
+const FLOORED = 0.15;
+/** Someone who has just got the ball is only safe from a slide while he has this much of his guard left (seconds). */
+const SLIDE_GUARD = 0.2;
+/** Pressed a moment too early (still off balance), a slide goes in as soon as it can, for this long (seconds). */
+const SLIDE_WAIT = 0.2;
+/** Chasing the ball he stretches for it (m), and finds this much extra pace once he is this close (m). */
+const CHASE_LEG = 0.2;
+const CHASE_BURST = 1.07;
+const CHASE_NEAR = 6;
 /** A shot is blocked by a defender this near its path (m), between these distances from the ball (m). */
 const BLOCK_WIDTH = 0.62;
 const BLOCK_NEAR = 0.9;
 const BLOCK_FAR = 6;
 /** Seconds of celebration after a goal. */
 const CELEBRATE = 3.4;
-/** Holding PASS without the ball for longer than this makes your player chase it. */
-const CHASE_HOLD = 0.2;
 /** Seconds after the whistle before an idle human's kickoff is taken for them. */
 const KICKOFF_AUTO = 5;
 
@@ -130,10 +157,10 @@ export interface Human {
   passWithBall: boolean;
   /** LONG or THROUGH held on the ball: played on release. */
   aim: 'long' | 'through' | null;
-  /** SHOOT held without the ball: chasing it. */
-  hunt: boolean;
+  /** Seconds a slide he has asked for can still go in (see SLIDE_WAIT). */
+  slide: number;
   /** A shot let go while our pass was still coming: struck first time when the ball arrives. */
-  strike: { col: -1 | 0 | 1; high: boolean; power: number } | null;
+  strike: { col: -1 | 0 | 1; high: boolean; power: number; bend: number } | null;
   /** Seconds during which control won't switch on its own (after a manual switch). */
   lockSwitch: number;
   wasChasing: boolean;
@@ -142,13 +169,13 @@ export interface Human {
 /** Formation in team coordinates (attacking +y). Index = role. */
 export const FORMATION: { x: number; y: number }[] = [
   { x: 0, y: -HALF_L + 1.4 },
-  { x: -10, y: -22 },
-  { x: 10, y: -22 },
-  { x: -12.5, y: -6.5 },
-  { x: 12.5, y: -6.5 },
-  { x: 0, y: 7.5 },
+  { x: -11, y: -24 },
+  { x: 11, y: -24 },
+  { x: -13.5, y: -7 },
+  { x: 13.5, y: -7 },
+  { x: 0, y: 8 },
   // Central midfielder, between the defenders and the wide men.
-  { x: 0, y: -11.5 },
+  { x: 0, y: -12.5 },
 ];
 
 /** Converts between pitch coordinates and "team" coordinates (team always attacks +y). */
@@ -169,6 +196,8 @@ export class MatchSim {
   private linesTick = -1;
   /** How fast the ground pass on its way travels (m/s). */
   passPace = 0;
+  /** A long through ball in the air: from where to where, the curve it flies, and how far into its time it is (seconds). */
+  flight: { s: { x: number; y: number }; to: { x: number; y: number }; bend: number; t: number; dur: number } | null = null;
   /** How far a through ball has to go in all (m). */
   private passLength = 0;
   /** Seconds a through ball has been lying at its spot. */
@@ -208,6 +237,10 @@ export class MatchSim {
   lastGoal: { team: Team; by: number } | null = null;
   /** Per-player seconds left of a cut, and until the next one. */
   private readonly cutT: number[] = [];
+  /** The sliding tackle: seconds left of it and which way it goes; and after a miss, seconds until he is up again. */
+  readonly slideT: number[] = [];
+  private readonly slideDir: { x: number; y: number }[] = [];
+  readonly down: number[] = [];
   private readonly cutCd: number[] = [];
   /** Computer players' legs, 1 = fresh: sprinting tires them, easing off brings them back (see tire). */
   readonly legs: number[] = [];
@@ -244,6 +277,9 @@ export class MatchSim {
         this.legs.push(1);
         this.beyond.push(0);
         this.cutT.push(0);
+        this.slideT.push(0);
+        this.slideDir.push({ x: 0, y: 0 });
+        this.down.push(0);
         this.cutCd.push(0);
       }
     }
@@ -274,7 +310,7 @@ export class MatchSim {
       passHold: -1,
       passWithBall: false,
       aim: null,
-      hunt: false,
+      slide: 0,
       strike: null,
       lockSwitch: 0,
       wasChasing: false,
@@ -348,10 +384,13 @@ export class MatchSim {
     this.kickoffWhistle = false;
     this.lastPasser = -1;
     this.passTo = null;
+    this.flight = null;
     this.beyond.fill(0);
     this.lastGoal = null;
     this.legs.fill(1);
     this.cutT.fill(0);
+    this.slideT.fill(0);
+    this.down.fill(0);
     this.cutCd.fill(0);
     this.plans[0] = newPlan();
     this.plans[1] = newPlan();
@@ -360,7 +399,7 @@ export class MatchSim {
       h.charge = -1;
       h.passHold = -1;
       h.aim = null;
-      h.hunt = false;
+      h.slide = 0;
       h.lockSwitch = 0;
     }
     for (const p of this.players) {
@@ -455,7 +494,7 @@ export class MatchSim {
     return best;
   }
 
-  /** PASS tapped without the ball: take the teammate nearest the ball (the next nearest if that's you already). */
+  /** SHOOT pressed without the ball: take the teammate nearest the ball (the next nearest if that's you already). */
   private switchPlayer(h: Human): void {
     const b = this.ball;
     const taken = new Set<number>();
@@ -470,14 +509,15 @@ export class MatchSim {
     h.lockSwitch = 1.5;
   }
 
-  /** Whether a human is holding PASS or SHOOT without the ball, so their player runs at it. */
+  /** Whether a human is holding PASS without the ball, so their player runs at it. */
   chasing(h: Human): boolean {
-    return (h.hunt || (h.passHold >= CHASE_HOLD && !h.passWithBall)) && this.possession() !== h.team;
+    return h.passHold >= 0 && !h.passWithBall && this.possession() !== h.team;
   }
 
   /** Where a pass receiver goes to meet the ball: where a lofted ball comes down, else a step towards it. */
   receivePoint(): { x: number; y: number } {
     if (this.passTo) return { ...this.passTo };
+    if (this.flight) return { ...this.flight.to };
     const b = this.ball;
     let t = 0.25;
     if (b.z > 0.05 || b.vz > 0) t = (b.vz + Math.sqrt(b.vz * b.vz + 2 * GRAVITY * b.z)) / GRAVITY;
@@ -492,6 +532,7 @@ export class MatchSim {
   kick(i: number, vx: number, vy: number, passTarget = -1, vz = 0): void {
     const b = this.ball;
     this.passTo = null;
+    this.flight = null;
     this.passPace = PASS_SPEED;
     b.owner = -1;
     b.lastTouch = i;
@@ -560,7 +601,7 @@ export class MatchSim {
     const slow = 0.32 * (1 - Math.min(1, Math.hypot(q.vx, q.vy) / SPRINT));
     // From deep it has further to come to get past him, so it is hit harder still.
     const zip = THROUGH_ZIP + Math.max(0, d - 14) * 0.05;
-    const pace = Math.max(26, Math.min(42, (zip * d) / (Math.hypot(x - q.x, y - q.y) / SPRINT + slow)));
+    const pace = Math.max(28, Math.min(45, (zip * d) / (Math.hypot(x - q.x, y - q.y) / SPRINT + slow)));
     this.passRun = { x: 0, y: 0 };
     this.passRunKind = 'behind';
     this.passTick = this.tick;
@@ -573,6 +614,59 @@ export class MatchSim {
     this.passWait = 0;
     this.emit({ type: 'pass', from: i, to });
     onPass(this, i, to);
+  }
+
+  /** Long and through in one: over everybody, bending a little if it was drawn that way, into space for a teammate to run onto. */
+  longThrough(i: number, dx: number, dy: number, bend: number): void {
+    const { to, x, y } = throughBallFor(this.players, i, dx, dy, (j) => this.isRunning(j), true);
+    if (to < 0) return;
+    const b = this.ball;
+    const s = { x: b.x, y: b.y };
+    const dur = lobTime(Math.hypot(x - s.x, y - s.y));
+    const first = alongBend(s, { x, y }, bend, 1 / (dur * 60));
+    this.passRun = { x: 0, y: 0 };
+    this.passRunKind = 'behind';
+    this.passTick = this.tick;
+    this.lastPasser = i;
+    this.volley = false;
+    this.kick(i, (first.x - s.x) * 60, (first.y - s.y) * 60, to, (GRAVITY * dur) / 2);
+    this.flight = { s, to: { x, y }, bend, t: 0, dur };
+    this.emit({ type: 'pass', from: i, to });
+    onPass(this, i, to);
+  }
+
+  /**
+   * A sliding tackle: he throws himself a short way at the ball, and is committed to it. Gets there and it is his
+   * (see tackles); misses and he is left on the ground. False if he can't: our ball, in the air, or off balance.
+   */
+  slide(i: number): boolean {
+    const p = this.players[i];
+    const b = this.ball;
+    if (
+      b.flying ||
+      this.possession() === p.team ||
+      (b.owner < 0 && b.passTarget < 0 && b.lastTouch >= 0 && this.teamOf(b.lastTouch) === p.team)
+    )
+      return false;
+    if (this.slideT[i] > 0 || this.down[i] > 0 || p.stun > 0 || p.tackleCd > 0 || p.role === 0) return false;
+    // At where the ball will be when he gets there.
+    const o = b.owner >= 0 ? this.players[b.owner] : null;
+    const at = o ?? b;
+    const lead = Math.min(SLIDE_TIME, Math.hypot(at.x - p.x, at.y - p.y) / (SLIDE_FAST * 1.4));
+    const dx = at.x + at.vx * lead - p.x;
+    const dy = at.y + at.vy * lead - p.y;
+    const d = Math.hypot(dx, dy) || 1;
+    this.slideDir[i] = { x: dx / d, y: dy / d };
+    this.slideT[i] = SLIDE_TIME;
+    this.emit({ type: 'lunge', by: i });
+    return true;
+  }
+
+  /** How much further than usual a player reaches for the ball: a leg out, sliding or chasing it down. */
+  private stretch(i: number): number {
+    if (this.slideT[i] > 0) return SLIDE_LEG;
+    const h = this.humans.get(this.players[i].human);
+    return h && this.chasing(h) ? CHASE_LEG : 0;
   }
 
   /** Drags the ball away in a new direction, clear of a tackle for a moment. False if it is too soon to do it again. */
@@ -622,6 +716,7 @@ export class MatchSim {
   private passArriving(): boolean {
     // A through ball: once it is his to catch, for the last strides of the run.
     if (this.passTo) return this.throughRunOn();
+    if (this.flight) return this.flight.dur - this.flight.t < 0.35;
     const b = this.ball;
     const q = this.players[b.passTarget];
     return Math.hypot(q.x - b.x, q.y - b.y) < Math.max(2.5, Math.hypot(b.vx, b.vy) * SWITCH_BEFORE);
@@ -640,13 +735,25 @@ export class MatchSim {
    * The defender a shot at this side of the goal would hit, or -1: one standing in its path, close in front.
    * Nobody gets in the way of a fireball, or of a shot from the six-yard box.
    */
-  blocker(i: number, col: -1 | 0 | 1, power = 0.7): number {
+  blocker(i: number, col: -1 | 0 | 1, power = 0.7, bend = 0): number {
     const p = this.players[i];
     if (power >= FIREBALL || shotArea(p.team, p.x, p.y) === 'impossible') return -1;
     const b = this.ball;
-    const dx = col * (GOAL_HALF - 0.55) - b.x;
+    const dx = postX(col) - b.x;
     const dy = attackGoalY(p.team) - b.y;
     const d = Math.hypot(dx, dy) || 1;
+    if (bend) {
+      // Along the curve: a bent shot goes round the man in front, if it bends enough.
+      const t = { x: b.x + dx, y: b.y + dy };
+      for (let s = BLOCK_NEAR; s < Math.min(BLOCK_FAR, d); s += 0.3) {
+        const at = alongBend(b, t, bend, s / d);
+        const j = this.players.findIndex(
+          (e) => e.team !== p.team && e.role !== 0 && e.stun <= 0 && Math.hypot(e.x - at.x, e.y - at.y) < BLOCK_WIDTH,
+        );
+        if (j >= 0) return j;
+      }
+      return -1;
+    }
     let hit = -1;
     let first: number = BLOCK_FAR;
     this.players.forEach((e, j) => {
@@ -676,19 +783,19 @@ export class MatchSim {
   }
 
   /** Starts a shot. Returns false if the player is too far (own half). */
-  shoot(i: number, col: -1 | 0 | 1, high: boolean, power = 0.7): boolean {
+  shoot(i: number, col: -1 | 0 | 1, high: boolean, power = 0.7, bend = 0): boolean {
     const p = this.players[i];
     const area = shotArea(p.team, p.x, p.y);
     if (area === 'own') return false;
     // In fever every shot is a fireball.
     if (this.fever.on(p.team)) power = 1;
-    const blocked = this.blocker(i, col, power);
+    const blocked = this.blocker(i, col, power, bend);
     if (blocked >= 0) {
       this.blockShot(i, blocked);
       return true;
     }
     const zone: Zone = { col, row: high ? 1 : 0 };
-    const tx = col * (GOAL_HALF - 0.55) + (this.rng.next() - 0.5) * 0.4;
+    const tx = postX(col) + (this.rng.next() - 0.5) * 0.4;
     const ty = attackGoalY(p.team);
     const defending = (1 - p.team) as Team;
     // Real time: harder shots arrive sooner and leave less time to react.
@@ -705,6 +812,7 @@ export class MatchSim {
       ty,
       sx: this.ball.x,
       sy: this.ball.y,
+      bend,
       tick: 0,
       power,
       ticks,
@@ -714,6 +822,7 @@ export class MatchSim {
       outcome: null,
     };
     this.passTo = null;
+    this.flight = null;
     this.ball.owner = -1;
     this.ball.passTarget = -1;
     this.ball.lastTouch = i;
@@ -847,13 +956,19 @@ export class MatchSim {
       const receiving = ours && b.passTarget === i;
       if (!receiving) h.strike = null;
       if (!mine && !receiving) h.charge = -1;
-      // Without the ball PASS means two things: a tap switches player, holding it chases.
-      const held = h.passHold;
+      // Without the ball PASS, held, chases it (see chasing).
       if (pressed('pass')) {
         h.passHold = 0;
         h.passWithBall = mine;
       } else if (inp.pass && h.passHold >= 0) h.passHold += DT;
       else if (!inp.pass) h.passHold = -1;
+      // Without the ball LONG is the sliding tackle.
+      h.slide = kickoff || mine || receiving ? 0 : pressed('long') ? SLIDE_WAIT : Math.max(0, h.slide - DT);
+      if (h.slide > 0 && this.slide(i)) {
+        h.slide = 0;
+        // He stays yours while he is at it, and for the start of the price of a miss.
+        h.lockSwitch = Math.max(h.lockSwitch, SLIDE_TIME + 0.4);
+      }
       // LONG and THROUGH show where the ball will go while they are held, and play it when let go.
       const play = mine && h.aim && !inp[h.aim] ? h.aim : null;
       if (play || !mine) h.aim = null;
@@ -867,13 +982,14 @@ export class MatchSim {
         } else if (h.charge >= 0 && inp.shoot) {
           h.charge += DT;
         } else if (h.charge >= 0) {
-          const col = inp.mx > 0.35 ? 1 : inp.mx < -0.35 ? -1 : 0;
-          h.strike = { col, high: Math.hypot(inp.mx, inp.my) >= SPRINT_AT, power: chargeToPower(h.charge) };
+          h.strike = this.shotOf(h, inp);
           h.charge = -1;
         }
       } else if (mine) {
         if (h.charge < 0 && (pressed('pass') || play)) {
+          const drag = play === 'long' ? swipeIn(inp) : null;
           if (play === 'through') this.through(i, inp.mx, inp.my);
+          else if (drag) this.longThrough(i, drag.x, drag.y, drag.bend);
           else this.pass(i, inp.mx, inp.my, -1, play === 'long');
           h.aim = null;
           this.assignControl(true);
@@ -885,18 +1001,30 @@ export class MatchSim {
         } else if (h.charge >= 0 && inp.shoot) {
           h.charge += DT;
         } else if (h.charge >= 0) {
-          // Released: the held stick direction picks the side, pushed to the edge goes high.
-          const col = inp.mx > 0.35 ? 1 : inp.mx < -0.35 ? -1 : 0;
-          const power = chargeToPower(h.charge);
+          const s = this.shotOf(h, inp);
           h.charge = -1;
-          if (!this.shoot(i, col, Math.hypot(inp.mx, inp.my) >= SPRINT_AT, power)) this.emit({ type: 'bounce' });
+          if (!this.shoot(i, s.col, s.high, s.power, s.bend)) this.emit({ type: 'bounce' });
           if (this.state !== 'play') return;
         }
-      } else if (!kickoff && !inp.pass && held >= 0 && held < CHASE_HOLD && !h.passWithBall) {
-        if (this.possession() !== h.team) this.switchPlayer(h);
+      } else if (!kickoff && pressed('shoot') && this.possession() !== h.team) {
+        // ...and SHOOT takes another player.
+        this.switchPlayer(h);
       }
-      h.hunt = !kickoff && inp.shoot && h.charge < 0 && this.ball.owner !== h.controlled;
     }
+  }
+
+  /**
+   * The shot a human has just let go of. Holding on gives the power, and the stick pushed to the edge goes high.
+   * The stick picks the side, or a drag from the button does, and bends it.
+   */
+  private shotOf(h: Human, inp: Input): NonNullable<Human['strike']> {
+    const drag = swipeIn(inp);
+    return {
+      col: drag ? postOf(drag) : inp.mx > 0.35 ? 1 : inp.mx < -0.35 ? -1 : 0,
+      high: Math.hypot(inp.mx, inp.my) >= SPRINT_AT,
+      power: chargeToPower(h.charge),
+      bend: drag?.bend ?? 0,
+    };
   }
 
   /** How charged a player's shot is (0..1), or -1 if they are not charging. */
@@ -931,7 +1059,19 @@ export class MatchSim {
       let dvy = 0;
       let burst = false;
       let look: AiMove['look'];
-      if (this.cutT[i] > 0) {
+      if (this.slideT[i] > 0) {
+        // Mid-slide: nothing to be done about it now. It slows as it goes.
+        const k = this.slideT[i] / SLIDE_TIME;
+        const v = SLIDE_SLOW + (SLIDE_FAST - SLIDE_SLOW) * k;
+        this.slideT[i] = Math.max(0, this.slideT[i] - DT);
+        p.fx = this.slideDir[i].x;
+        p.fy = this.slideDir[i].y;
+        dvx = p.fx * v;
+        dvy = p.fy * v;
+        burst = true;
+        p.sprinting = false;
+        if (this.slideT[i] <= 0) this.down[i] = p.tackleCd = DOWN_TIME;
+      } else if (this.cutT[i] > 0) {
         // Mid-cut: committed to it for a moment.
         this.cutT[i] -= DT;
         if (this.ball.owner !== i) this.cutT[i] = 0;
@@ -957,16 +1097,19 @@ export class MatchSim {
           // PASS held off the ball: sprint at the ball (or whoever has it, or where it comes down) to win it back.
           const o = b.owner >= 0 ? this.players[b.owner] : null;
           const land = b.flying ? this.receivePoint() : null;
-          const tx = o ? o.x + o.vx * 0.15 : land ? land.x : b.x + b.vx * 0.3;
-          const ty = o ? o.y + o.vy * 0.15 : land ? land.y : b.y + b.vy * 0.3;
+          // Not at his heels but across his path: the further off he is, the further ahead of him.
+          const lead = o ? Math.max(0.08, Math.min(0.45, (Math.hypot(o.x - p.x, o.y - p.y) - 1) * 0.06)) : 0.3;
+          const tx = o ? o.x + o.vx * lead : land ? land.x : b.x + b.vx * lead;
+          const ty = o ? o.y + o.vy * lead : land ? land.y : b.y + b.vy * lead;
           const d = Math.hypot(tx - p.x, ty - p.y);
           h.wasChasing = true;
           if (d > 0.1) {
             p.sprinting = true;
             p.fx = (tx - p.x) / d;
             p.fy = (ty - p.y) / d;
-            dvx = p.fx * SPRINT;
-            dvy = p.fy * SPRINT;
+            const pace = SPRINT * (o && d < CHASE_NEAR ? CHASE_BURST : 1);
+            dvx = p.fx * pace;
+            dvy = p.fy * pace;
           }
         } else if (b.passTarget === i && b.owner < 0 && mag < 0.2) {
           // Receiving with the stick idle: step in to meet the ball.
@@ -1011,6 +1154,16 @@ export class MatchSim {
         look = t.look;
         p.sprinting = Math.hypot(dvx, dvy) > WALK + 0.5;
       }
+      if (this.down[i] > 0) {
+        // Missed: he has to pick himself up first.
+        this.down[i] = Math.max(0, this.down[i] - DT);
+        if (!burst) {
+          const f = DOWN_SPEED + (1 - DOWN_SPEED) * Math.max(0, 1 - this.down[i] / DOWN_UP);
+          dvx *= f;
+          dvy *= f;
+          p.sprinting = false;
+        }
+      }
       if (!burst && p.role !== 0 && this.fever.on(p.team)) {
         dvx *= FEVER_SPEED;
         dvy *= FEVER_SPEED;
@@ -1042,7 +1195,7 @@ export class MatchSim {
         // Computer players watch the ball unless they are running flat out, and turn like people do.
         let tx = p.vx;
         let ty = p.vy;
-        if (look && sp < 8.2 && this.ball.owner !== i) {
+        if (look && sp < FLAT_OUT && this.ball.owner !== i) {
           tx = look.x - p.x;
           ty = look.y - p.y;
         }
@@ -1084,7 +1237,7 @@ export class MatchSim {
       this.legs[i] = 1;
       return 1;
     }
-    const hard = Math.hypot(p.vx, p.vy) > 8.6;
+    const hard = Math.hypot(p.vx, p.vy) > FLAT_OUT;
     this.legs[i] = Math.max(0, Math.min(1, this.legs[i] + (hard ? -DT / TIRE : DT / REST)));
     // Fine for a few runs in a row; then he is a yard short until he has caught his breath.
     return this.legs[i] > 0.5 ? 1 : 0.8 + 0.4 * this.legs[i];
@@ -1144,6 +1297,11 @@ export class MatchSim {
       if (b.z <= 0) {
         b.z = 0;
         b.flying = false;
+        if (this.flight) {
+          // Down in space: from here it rolls on for its runner.
+          this.flight = null;
+          this.passPace = 11;
+        }
         // A long ball drops dead for its receiver; anything else bounces.
         if (b.vz < -3 && b.passTarget < 0) {
           b.vz = -b.vz * 0.3;
@@ -1188,6 +1346,13 @@ export class MatchSim {
         b.vx = ((aim.x - b.x) / d) * this.passPace;
         b.vy = ((aim.y - b.y) / d) * this.passPace;
       }
+    } else if (this.flight) {
+      // A long through ball flies its curve.
+      const f = this.flight;
+      f.t += DT;
+      const at = alongBend(f.s, f.to, f.bend, Math.min(1, f.t / f.dur));
+      b.vx = (Math.max(-HALF_W + 0.5, Math.min(HALF_W - 0.5, at.x)) - b.x) / DT;
+      b.vy = (at.y - b.y) / DT;
     } else if (b.passTarget >= 0) {
       // A long ball bends gently towards the receiver while it is in the air.
       const q = this.players[b.passTarget];
@@ -1238,8 +1403,11 @@ export class MatchSim {
       if (this.teamOf(i) === passTeam && (i !== b.passTarget || (this.passTo && !this.throughRunOn()))) continue;
       const p = this.players[i];
       const d = Math.hypot(p.x - b.x, p.y - b.y);
-      const reach = p.role === 0 ? PICKUP + 0.4 : passTeam >= 0 && this.teamOf(i) !== passTeam ? CUT_OUT : PICKUP;
-      if (d < reach && d < bestD + (p.role === 0 ? 0.4 : 0)) {
+      const reach =
+        p.role === 0
+          ? PICKUP + 0.4
+          : (passTeam >= 0 && this.teamOf(i) !== passTeam ? CUT_OUT : PICKUP) + (this.slideT[i] > 0 ? SLIDE_LEG : 0);
+      if (d < reach && d < bestD + (reach > PICKUP ? reach - PICKUP : 0)) {
         bestD = d;
         best = i;
       }
@@ -1265,6 +1433,7 @@ export class MatchSim {
       this.players[best].protect = STEAL_GUARD;
       // Whoever has the ball can always run with it.
       this.players[best].stun = 0;
+      this.slideT[best] = this.down[best] = 0;
       // The computer takes a touch to control it before choosing: a longer one with a man right on him.
       this.aiTimer[best] = this.crowded(best, 2.2) ? FIRST_TOUCH * 1.8 : FIRST_TOUCH;
       if (this.players[best].role === 0) this.keeperHold = 0;
@@ -1301,7 +1470,7 @@ export class MatchSim {
     const s = h.strike;
     h.strike = null;
     // Too far out to shoot: they just take the ball as usual.
-    if (!this.shoot(b.passTarget, s.col, s.high, s.power)) {
+    if (!this.shoot(b.passTarget, s.col, s.high, s.power, s.bend)) {
       this.emit({ type: 'bounce' });
       return false;
     }
@@ -1320,16 +1489,19 @@ export class MatchSim {
     if (o < 0) return;
     const owner = this.players[o];
     const guarded = owner.protect > 0 || owner.role === 0;
+    // A slide gets through sooner, but never through a cut.
+    const cutting = this.cutCd[o] > CUT_COOLDOWN - CUT_GUARD;
+    const slideOff = owner.role === 0 || cutting || owner.protect > SLIDE_GUARD;
     for (const i of this.order()) {
       const p = this.players[i];
       if (p.team === owner.team) continue;
-      const touching = Math.hypot(p.x - owner.x, p.y - owner.y) < TACKLE;
+      const touching = Math.hypot(p.x - owner.x, p.y - owner.y) < TACKLE + this.stretch(i);
       if (p.tackleCd > 0) {
         // Still leaning on the carrier: the wait doesn't run out until they step away.
         if (touching) p.tackleCd = Math.max(p.tackleCd, DT * 2);
         continue;
       }
-      if (touching && !guarded) {
+      if (touching && !(this.slideT[i] > 0 ? slideOff : guarded)) {
         // A touch takes the ball. The loser just stops for a moment: no shove.
         this.fever.lost(owner.team);
         this.ball.owner = i;
@@ -1337,11 +1509,15 @@ export class MatchSim {
         p.protect = STEAL_GUARD;
         this.aiTimer[i] = FIRST_TOUCH;
         // The loser can't touch the ball for a moment (no tackle, no picking up a pass): the winner gets away.
-        owner.tackleCd = RETACKLE;
-        this.noPickup[o] = RETACKLE;
+        const slid = this.slideT[i] > 0;
+        const late = slid ? FLOORED : 0;
+        this.slideT[i] = 0;
+        this.down[i] = slid ? GET_UP : 0;
+        owner.tackleCd = RETACKLE + late;
+        this.noPickup[o] = RETACKLE + late;
         owner.vx = 0;
         owner.vy = 0;
-        owner.stun = STUN;
+        owner.stun = STUN + late;
         p.stun = 0;
         // The winner turns away with the ball instead of leaving it at the loser's feet.
         // If they keep running at the loser, they go straight through (see movePlayers).
@@ -1350,7 +1526,7 @@ export class MatchSim {
         p.fy = (p.y - owner.y) / d;
         owner.sprinting = false;
         this.emit({ type: 'steal', by: i });
-        this.call(i, this.wonBack(p.team) ? 'winback' : 'tackle');
+        this.call(i, slid ? 'slide' : this.wonBack(p.team) ? 'winback' : 'tackle');
         this.stickBall();
         this.assignControl(true);
         return;
@@ -1430,8 +1606,9 @@ export class MatchSim {
 
     // Ball travels to the goal; players freeze (slow-motion moment).
     const k = Math.min(1, d.tick / d.ticks);
-    this.ball.x = d.sx + (d.tx - d.sx) * k;
-    this.ball.y = d.sy + (d.ty - d.sy) * k;
+    const at = alongBend({ x: d.sx, y: d.sy }, { x: d.tx, y: d.ty }, d.bend, k);
+    this.ball.x = Math.max(-HALF_W + 0.25, Math.min(HALF_W - 0.25, at.x));
+    this.ball.y = Math.max(-HALF_L, Math.min(HALF_L, at.y));
     this.ball.z = (d.zone.row ? 2.0 : 0.4) * Math.sin(k * Math.PI * 0.5) * (d.zone.row ? 1 : 0.6);
     if (d.dive !== undefined) {
       const tx = d.dive === null ? 0 : d.dive.col * (GOAL_HALF - 0.8);
@@ -1460,8 +1637,8 @@ export class MatchSim {
   /** Computer keeper guesses; harder difficulty reads shots better. */
   private aiDive(d: Duel): Zone {
     const base = d.area === 'long' ? 0.66 : d.area === 'danger' ? 0.5 : 0.3;
-    // Harder shots are harder to read.
-    const pCol = base + (this.cfg.difficulty - 1) * 0.1 - (d.power - 0.6) * 0.3;
+    // Harder shots are harder to read, and so are bent ones.
+    const pCol = base + (this.cfg.difficulty - 1) * 0.1 - (d.power - 0.6) * 0.3 - (Math.abs(d.bend) / MAX_BEND) * 0.1;
     const col = this.rng.chance(pCol)
       ? d.zone.col
       : (([-1, 0, 1] as const).filter((c) => c !== d.zone.col)[this.rng.int(0, 1)] as -1 | 0 | 1);

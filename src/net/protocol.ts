@@ -1,9 +1,10 @@
 // Wire format. First byte = message type. Rare lobby messages are JSON; the two
 // hot messages (inputs 60/s, snapshots 30/s) are compact binary.
 
+import { MAX_BEND } from '../match/swipe';
 import type { Input, Team } from '../match/types';
 
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 12;
 
 export const enum Msg {
   Hello = 1,
@@ -83,7 +84,7 @@ export const AIM_Y = 3.2;
 const clampByte = (v: number) => Math.max(-127, Math.min(127, Math.round(v * 127)));
 
 export function encodeInput(inp: Input): Uint8Array {
-  const out = new Uint8Array(7);
+  const out = new Uint8Array(10);
   const dv = new DataView(out.buffer);
   out[0] = Msg.Input;
   dv.setInt8(1, clampByte(inp.mx));
@@ -92,6 +93,9 @@ export function encodeInput(inp: Input): Uint8Array {
   dv.setInt8(4, inp.dive);
   dv.setInt8(5, clampByte(inp.ax / AIM_X));
   dv.setInt8(6, clampByte(inp.ay / AIM_Y));
+  dv.setInt8(7, clampByte(inp.sx));
+  dv.setInt8(8, clampByte(inp.sy));
+  dv.setInt8(9, clampByte(inp.bend / MAX_BEND));
   return out;
 }
 
@@ -116,6 +120,9 @@ export function decodeInput(data: Uint8Array): Input {
     dive: dv.getInt8(4),
     ax: (dv.getInt8(5) / 127) * AIM_X,
     ay: (dv.getInt8(6) / 127) * AIM_Y,
+    sx: dv.getInt8(7) / 127,
+    sy: dv.getInt8(8) / 127,
+    bend: (dv.getInt8(9) / 127) * MAX_BEND,
   };
 }
 

@@ -18,6 +18,7 @@ const MOMENTS: Record<CallKind, number> = {
   tackle: 0.025,
   volley: 0.04,
   block: 0.03,
+  slide: 0.035,
 };
 const PASS = 0.008;
 /** From this many passes in a move on, each is worth this much more. */

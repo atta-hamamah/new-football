@@ -7,6 +7,8 @@
 import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { SHIRT } from '../match/tactics';
 import { BOX_DEPTH, BOX_HALF_W, DISC_R, FIREBALL, GOAL_HALF, HALF_L, HALF_W, SIX_DEPTH, SIX_HALF_W, type Team } from '../match/types';
+import { lobHeight } from '../match/passing';
+import { alongBend } from '../match/swipe';
 import type { ViewState } from '../match/view';
 import type { Scene } from './app';
 import { VIEW_H, VIEW_W } from './app';
@@ -15,7 +17,7 @@ import { SoftLayer, softSprite, vignette } from './soft';
 export const PX = 22; // world pixels per metre
 const GOAL_DEPTH = 1.8;
 /** Camera zoom: high enough to see most of the pitch, close enough to read the players; it follows the ball. */
-const BASE_ZOOM = 0.85;
+const BASE_ZOOM = 0.77;
 
 export interface TeamKit {
   color: number;
@@ -49,6 +51,8 @@ class PlayerSprite {
   /** Rotates to show which way the player faces. */
   readonly pointer = new Graphics();
   readonly ring = new Graphics();
+  /** Legs out in front of him, in a sliding tackle. */
+  private readonly legs = new Graphics();
   private lastX = 0;
   private lastY = 0;
   private pulse = 0;
@@ -86,12 +90,28 @@ class PlayerSprite {
       .stroke({ width: 1.5, color: 0x0b0f1a, alpha: 0.35, join: 'round' });
 
     this.body.addChild(disc, label);
-    this.lean.addChild(this.body);
+    for (const [y, x] of [
+      [R * 0.34, R * 1.5],
+      [-R * 0.36, R * 1.95],
+    ]) {
+      // Sock in his colour, white boot.
+      this.legs
+        .moveTo(R * 0.6, y)
+        .lineTo(x, y)
+        .stroke({ width: R * 0.46, color: 0x0b0f1a, alpha: 0.5, cap: 'round' });
+      this.legs
+        .moveTo(R * 0.6, y)
+        .lineTo(x, y)
+        .stroke({ width: R * 0.34, color, cap: 'round' });
+      this.legs.circle(x, y, R * 0.24).fill(0xffffff);
+    }
+    this.legs.visible = false;
+    this.lean.addChild(this.legs, this.body);
     this.root.addChild(this.ring, this.pointer, this.lean);
   }
 
-  /** Stretches with speed along the way he is going, with a bounce for each stride; crouches before a lunge. */
-  animate(x: number, y: number, dt: number, lunging: boolean): void {
+  /** Stretches with speed along the way he is going, with a bounce for each stride; crouches before a lunge, legs first in a slide. */
+  animate(x: number, y: number, dt: number, p: { lunging: boolean; sliding: boolean; down: boolean }): void {
     if (dt <= 0) return;
     const dx = x - this.lastX;
     const dy = y - this.lastY;
@@ -99,13 +119,16 @@ class PlayerSprite {
     this.lastX = x;
     this.lastY = y;
     if (d > 60) return; // put somewhere else (kickoff), not running
-    const soft = Math.min(1, dt * 9);
+    const soft = Math.min(1, dt * (p.sliding ? 40 : 9));
     this.vx += (dx / dt - this.vx) * soft;
     this.vy += (dy / dt - this.vy) * soft;
     const speed = Math.hypot(this.vx, this.vy);
     this.pulse += d * 0.16;
     const run = Math.min(1, speed / 230);
-    const stretch = run * run * 0.15 + Math.sin(this.pulse) * run * 0.03 + (lunging && speed < 200 ? -0.16 : 0);
+    const stretch = run * run * 0.15 + Math.sin(this.pulse) * run * 0.03 + (p.lunging && speed < 200 ? -0.16 : 0) + (p.sliding ? 0.1 : 0);
+    this.legs.visible = p.sliding;
+    // On the ground he is dimmed: out of it for a moment.
+    this.body.alpha += ((p.down ? 0.55 : 1) - this.body.alpha) * Math.min(1, dt * 14);
     if (speed > 12) this.lean.rotation = Math.atan2(this.vy, this.vx);
     this.body.rotation = -this.lean.rotation;
     this.lean.scale.set(1 + stretch, 1 - stretch * 0.6);
@@ -131,7 +154,9 @@ interface Particle {
 export interface PassAim {
   from: number;
   to: number;
-  kind: 'pass' | 'long' | 'through';
+  /** 'shot' and 'lob' (a long through ball) are dragged from the button, and bend. `to` is -1 for a shot. */
+  kind: 'pass' | 'long' | 'through' | 'shot' | 'lob';
+  bend?: number;
   /** Where a through ball is played (pitch metres). */
   spot?: { x: number; y: number };
 }
@@ -156,10 +181,12 @@ interface Wave {
 }
 
 /** Each kind of pass in the colour of its button. */
-const PASS_COLOR = { pass: 0xffffff, long: 0xff8fd0, through: 0x4ff7a5 } as const;
+const PASS_COLOR = { pass: 0xffffff, long: 0xff8fd0, through: 0x4ff7a5, shot: 0xff5d74, lob: 0xff8fd0 } as const;
 /** How many past positions make a run's streak. */
 const STREAK = 16;
 const CALLOUT_TIME = 1.1;
+/** Seconds the mark of a sliding tackle stays in the grass. */
+const SKID_TIME = 2.4;
 
 export class MatchScene implements Scene {
   readonly root = new Container();
@@ -198,6 +225,8 @@ export class MatchScene implements Scene {
   private readonly callouts: Callout[] = [];
   private readonly calloutArt = new Map<string, Container[]>();
   private waves: Wave[] = [];
+  /** Marks sliding tackles leave in the grass: they fade. */
+  private skids: { x0: number; y0: number; x1: number; y1: number; t: number }[] = [];
   private shapeT = 0;
   private flashT = 0;
   /** Where the camera leans: ahead of the play. */
@@ -260,14 +289,18 @@ export class MatchScene implements Scene {
       g.roundRect(x, y, w, h, 4).fill(0x0b1022);
       g.roundRect(x + 3, y + 3, w - 6, h - 6, 3).fill({ color: c, alpha: 0.55 });
     };
-    const bw = 8 * PX;
-    for (let i = 0; i < Math.ceil((2 * L) / bw); i++) {
-      board(-L + i * bw - 10, -W - 3.2 * PX, bw - 6, 0.9 * PX, i);
-      board(-L + i * bw - 10, W + 2.3 * PX, bw - 6, 0.9 * PX, i + 2);
+    // About 8 m each, and always a whole number of them along a side.
+    const nx = Math.round((2 * L) / (8 * PX));
+    const bx = (2 * L) / nx;
+    for (let i = 0; i < nx; i++) {
+      board(-L + i * bx + 3, -W - 3.2 * PX, bx - 6, 0.9 * PX, i);
+      board(-L + i * bx + 3, W + 2.3 * PX, bx - 6, 0.9 * PX, i + 2);
     }
-    for (let i = 0; i < Math.floor((2 * W) / bw); i++) {
-      board(-L - 3.4 * PX, -W + i * bw + 10, 0.9 * PX, bw - 6, i + 1);
-      board(L + 2.5 * PX, -W + i * bw + 10, 0.9 * PX, bw - 6, i + 3);
+    const ny = Math.round((2 * W) / (8 * PX));
+    const by = (2 * W) / ny;
+    for (let i = 0; i < ny; i++) {
+      board(-L - 3.4 * PX, -W + i * by + 3, 0.9 * PX, by - 6, i + 1);
+      board(L + 2.5 * PX, -W + i * by + 3, 0.9 * PX, by - 6, i + 3);
     }
 
     // Run-off grass and the pitch with mowing stripes (both directions, subtle).
@@ -331,11 +364,13 @@ export class MatchScene implements Scene {
   private crowd(): Sprite {
     const L = HALF_L * PX;
     const W = HALF_W * PX;
-    const deep = 21 * PX;
+    // Deeper behind the goals: a wide phone sees a long way past them, but hardly past the touchlines.
+    const deep = 33 * PX;
+    const side = 21 * PX;
     const k = 0.5;
     const c = document.createElement('canvas');
     c.width = Math.round((L + deep) * 2 * k);
-    c.height = Math.round((W + deep) * 2 * k);
+    c.height = Math.round((W + side) * 2 * k);
     const g = c.getContext('2d')!;
     g.fillStyle = '#080d1b';
     g.fillRect(0, 0, c.width, c.height);
@@ -348,14 +383,17 @@ export class MatchScene implements Scene {
     const them = this.kits[1 - this.viewTeam].color;
     for (let d = 4.6 * PX; d < deep; d += 14) {
       const x0 = L + d;
-      const y0 = W + d;
+      const y0 = W + Math.min(d, side);
+      const sides = d < side;
       // Further back is darker, and every few rows there is a walkway.
       const row = Math.round((d - 4.6 * PX) / 14);
       if (row % 9 === 8) continue;
       g.globalAlpha = 0.95 - (d / deep) * 0.62;
       g.fillStyle = '#151d36';
-      g.fillRect(-x0, -y0 - 6, 2 * x0, 12);
-      g.fillRect(-x0, y0 - 6, 2 * x0, 12);
+      if (sides) {
+        g.fillRect(-x0, -y0 - 6, 2 * x0, 12);
+        g.fillRect(-x0, y0 - 6, 2 * x0, 12);
+      }
       g.fillRect(-x0 - 6, -y0, 12, 2 * y0);
       g.fillRect(x0 - 6, -y0, 12, 2 * y0);
       const seat = (x: number, y: number, along: number, end: number) => {
@@ -367,7 +405,7 @@ export class MatchScene implements Scene {
         g.arc(x + rand() * 4 - 2, y + rand() * 4 - 2, 4.6, 0, Math.PI * 2);
         g.fill();
       };
-      for (let x = -x0; x < x0; x += 11.5) {
+      for (let x = -x0; sides && x < x0; x += 11.5) {
         seat(x, -y0, x, 0);
         seat(x, y0, x, 0);
       }
@@ -379,7 +417,7 @@ export class MatchScene implements Scene {
     const s = new Sprite(Texture.from(c));
     s.anchor.set(0.5);
     s.width = 2 * (L + deep);
-    s.height = 2 * (W + deep);
+    s.height = 2 * (W + side);
     return s;
   }
 
@@ -632,6 +670,11 @@ export class MatchScene implements Scene {
   private drawLanes(v: ViewState, dt: number): void {
     const g = this.lanes.clear();
     const R = DISC_R * PX;
+    this.skids = this.skids.filter((s) => (s.t += dt) < SKID_TIME);
+    for (const s of this.skids)
+      g.moveTo(s.x0, s.y0)
+        .lineTo(s.x1, s.y1)
+        .stroke({ width: R * 1.1, color: 0x4a3a1c, alpha: 0.42 * (1 - s.t / SKID_TIME) });
     v.players.forEach((p, i) => {
       const at = this.w(p.x, p.y);
       const tr = (this.streaks[i] ??= []);
@@ -639,6 +682,22 @@ export class MatchScene implements Scene {
       if (last && Math.hypot(at.x - last.x, at.y - last.y) > 60) tr.length = 0;
       if (dt > 0) tr.push(at);
       if (tr.length > STREAK) tr.shift();
+      if (p.sliding && dt > 0 && last && Math.hypot(at.x - last.x, at.y - last.y) < 60) {
+        this.skids.push({ x0: last.x, y0: last.y, x1: at.x, y1: at.y, t: 0 });
+        // Turf flying up on both sides of him.
+        for (const s of [-1, 1])
+          this.emit({
+            x: at.x,
+            y: at.y,
+            vx: -(at.y - last.y) * s * (3 + Math.random() * 5) + (Math.random() - 0.5) * 60,
+            vy: (at.x - last.x) * s * (3 + Math.random() * 5) + (Math.random() - 0.5) * 60,
+            life: 0.45,
+            color: Math.random() < 0.4 ? 0x7a5c34 : 0xbfe8a8,
+            size: 3,
+            grow: 3,
+            drag: 4,
+          });
+      }
       if (v.fever[p.team].left > 0 && p.role > 0) {
         // Fever burns behind him, so his colour and number stay clear.
         const f = 1 + Math.sin(this.time * 15 + i * 1.7) * 0.09;
@@ -676,7 +735,8 @@ export class MatchScene implements Scene {
     });
 
     const aim = this.passAim;
-    if (aim && v.players[aim.from] && v.players[aim.to]) {
+    if (aim?.bend !== undefined && aim.spot) this.drawBend(g, v, aim, aim.spot, aim.bend);
+    else if (aim && v.players[aim.from] && v.players[aim.to]) {
       const a = this.w(v.players[aim.from].x, v.players[aim.from].y);
       const man = this.w(v.players[aim.to].x, v.players[aim.to].y);
       const b = aim.spot ? this.w(aim.spot.x, aim.spot.y) : man;
@@ -740,6 +800,48 @@ export class MatchScene implements Scene {
       if (w.fill) g.circle(w.x, w.y, r).fill({ color: w.color, alpha: 0.45 * (1 - k) });
       else g.circle(w.x, w.y, r).stroke({ width: 5 * (1 - k) + 1, color: w.color, alpha: 0.8 * (1 - k) });
     }
+  }
+
+  /** The curve a shot or a long through ball is about to fly: just as it will. */
+  private drawBend(g: Graphics, v: ViewState, aim: PassAim, spot: { x: number; y: number }, bend: number): void {
+    const color = PASS_COLOR[aim.kind];
+    const lob = aim.kind === 'lob';
+    const from = v.ball;
+    const dist = Math.hypot(spot.x - from.x, spot.y - from.y);
+    const far = dist * PX;
+    const at = (k: number) => {
+      const p = alongBend(from, spot, bend, k);
+      const w = this.w(p.x, p.y);
+      return { x: w.x, y: w.y - (lob ? lobHeight(dist, k) * PX * 0.75 : 0) };
+    };
+    // A soft ribbon with light running along it.
+    const N = 28;
+    const first = at(0.04);
+    g.moveTo(first.x, first.y);
+    for (let i = 2; i <= N; i++) {
+      const p = at(i / N);
+      g.lineTo(p.x, p.y);
+    }
+    g.stroke({ width: 8, color, alpha: 0.34, cap: 'round', join: 'round' });
+    const n = Math.max(6, Math.round(far / 26));
+    for (let i = 0; i < n; i++) {
+      const k = (i + ((this.time * 2.6) % 1)) / n;
+      const p = at(k);
+      g.circle(p.x, p.y, 3 + k * 2).fill({ color, alpha: 0.7 + k * 0.3 });
+    }
+    const end = at(1);
+    const pulse = Math.sin(this.time * 9) * 1.5;
+    g.circle(end.x, end.y, 8 + pulse).fill({ color, alpha: 0.95 });
+    g.circle(end.x, end.y, 15 + pulse).stroke({ width: 3, color, alpha: 0.6 });
+    const q = v.players[aim.to];
+    if (!q) return;
+    // Who runs onto it.
+    const man = this.w(q.x, q.y);
+    const R = DISC_R * PX;
+    g.circle(man.x, man.y, R * 1.45).stroke({ width: 3.5, color, alpha: 0.9 });
+    g.moveTo(man.x, man.y)
+      .lineTo(end.x, end.y)
+      .stroke({ width: R * 1.1, color, alpha: 0.2, cap: 'round' });
   }
 
   /** Camera flashes in the stands: now and then, and a storm of them after a goal. */
@@ -839,6 +941,12 @@ export class MatchScene implements Scene {
         ay = Math.max(-50, Math.min(50, (now.y - was.y) * 0.4));
       }
       if (v.ball.owner >= 0) ax += (v.players[v.ball.owner].team === this.viewTeam ? 1 : -1) * 45;
+      // Drawing a long through ball: bring the spot it comes down in into the picture.
+      const spot = this.passAim?.kind === 'lob' && this.passAim.spot;
+      if (spot) {
+        const s = this.w(spot.x, spot.y);
+        target = { x: target.x + (s.x - target.x) * 0.35, y: target.y + (s.y - target.y) * 0.6 };
+      }
     } else if (v?.state === 'goal' && this.scorer >= 0) {
       const s = v.players[this.scorer];
       target = this.w(s.x, s.y);
@@ -942,7 +1050,7 @@ export class MatchScene implements Scene {
     const usedTags = new Set<number>();
 
     // Pass target / shot target hints.
-    if (v.duel) {
+    if (v.duel && (!v.duel.bend || v.duel.tick > v.duel.ticks * 0.55)) {
       const t = this.w(v.duel.tx, v.duel.ty);
       marks.circle(t.x, t.y, 0.9 * PX + Math.sin(this.time * 18) * 3).fill({ color: 0xff4d6d, alpha: 0.28 });
     }
@@ -960,7 +1068,7 @@ export class MatchScene implements Scene {
       const fx = p.fy * this.flip;
       const fy = p.fx * this.flip;
       s.pointer.rotation = Math.atan2(fy, fx);
-      s.animate(pos.x, pos.y, dt, p.lunging);
+      s.animate(pos.x, pos.y, dt, p);
       shadow.add(pos.x + 3, pos.y + 6, DISC_R * PX * 1.2, DISC_R * PX * 1.2, 0x000000, 1);
 
       // Rings: you (yellow), friends (white), ball carrier (subtle).

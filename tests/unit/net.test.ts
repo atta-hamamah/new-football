@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NO_INPUT, PLAYERS_PER_TEAM } from '../../src/match/types';
 import { decodeSnapshot, encodeSnapshot, viewFromSim } from '../../src/match/view';
 import { MatchSim } from '../../src/match/sim';
+import { readSwipe } from '../../src/match/swipe';
 import { LanClient } from '../../src/net/client';
 import { LanHost } from '../../src/net/host';
 import { loopbackBackend } from '../../src/net/loopback';
@@ -12,7 +13,19 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 describe('protocol', () => {
   it('round-trips inputs, keeping a full push at the edge', () => {
     const i = decodeInput(
-      encodeInput({ mx: 0.6, my: 0.8, pass: true, shoot: false, long: false, through: true, fever: true, dive: 4, ax: -3.1, ay: 1.9 }),
+      encodeInput({
+        ...NO_INPUT,
+        mx: 0.6,
+        my: 0.8,
+        pass: true,
+        shoot: false,
+        long: false,
+        through: true,
+        fever: true,
+        dive: 4,
+        ax: -3.1,
+        ay: 1.9,
+      }),
     );
     expect(Math.hypot(i.mx, i.my)).toBeGreaterThanOrEqual(0.999);
     expect(i.pass).toBe(true);
@@ -80,6 +93,59 @@ describe('tactics over Wi-Fi', () => {
 
     host.restart();
     expect(host.sim!.tactics).toEqual([next, mine]);
+    host.close();
+  });
+});
+
+describe('bending it over Wi-Fi', () => {
+  it('the second phone draws a curve, and the ball flies it on both', async () => {
+    const net = loopbackBackend();
+    const host = new LanHost(net.host(), 'Atta');
+    await host.open();
+    const guest = new LanClient(net.client(), 'Sam');
+    const games = await new Promise<{ id: string; name: string; address: string }[]>((res) => {
+      void net.client().discover((g) => res(g));
+    });
+    await guest.join(games[0]);
+    await flush();
+    await flush();
+    host.start(60);
+    await flush();
+    const sim = host.sim!;
+    // Sam's team (red) attacks the other end: his man on the ball outside our box, everybody else well away.
+    sim.state = 'play';
+    sim.players.forEach((p, i) => Object.assign(p, { x: -22 + (i % 7), y: i < 7 ? 20 : 26, vx: 0, vy: 0 }));
+    const me = PLAYERS_PER_TEAM + 6;
+    Object.assign(sim.players[me], { x: 0, y: -20, protect: 99 });
+    Object.assign(sim.ball, { owner: me, lastTouch: me, passTarget: -1, x: 0, y: -20.9 });
+    sim.assignControl(true);
+    expect(sim.players[me].human).toBe(1);
+    // On his screen (goal on the right): to the right and up, at the top post, bowing out upwards.
+    const finger = Array.from({ length: 13 }, (_, i) => {
+      const k = i / 12;
+      return { x: 90 * k, y: -35 * k - 100 * k * (1 - k) };
+    });
+    const flip = -1;
+    const s = readSwipe(finger.map((p) => ({ x: p.y * flip, y: p.x * flip })))!;
+    const drag = { sx: s.x, sy: s.y, bend: s.bend };
+    let seen = 0;
+    let widest = 0;
+    for (let f = 0; f < 40; f++) {
+      host.update(1 / 60, NO_INPUT);
+      const v = guest.update(1 / 60, { ...NO_INPUT, ...drag, shoot: f < 8 }).view;
+      await flush();
+      seen = Math.max(seen, Math.abs(v?.duel?.bend ?? 0));
+      if (sim.duel) {
+        const d = sim.duel;
+        expect(d.team).toBe(1);
+        expect(d.ty).toBeLessThan(0);
+        // Up on his screen is +x on the pitch: the top post, and the ball bows out that way.
+        expect(d.zone.col).toBe(1);
+        widest = Math.max(widest, sim.ball.x - (d.sx + (d.tx - d.sx) * Math.min(1, d.tick / d.ticks)));
+      }
+    }
+    expect(widest).toBeGreaterThan(1);
+    expect(seen).toBeCloseTo(Math.abs(s.bend), 2);
     host.close();
   });
 });

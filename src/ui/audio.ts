@@ -203,6 +203,12 @@ export class Sfx {
     this.burst(0.07, 'bandpass', 900, 0.4, 0.003, 400);
   }
 
+  /** A sliding tackle: he hits the grass and goes on along it. */
+  slide(): void {
+    this.tone(120, 0.1, 'sine', 0.22, 0, 55);
+    this.burst(0.34, 'bandpass', 2300, 0.24, 0.015, 700);
+  }
+
   /** A lunge or a cut: a quick rush of air over the grass. */
   swish(): void {
     this.burst(0.16, 'bandpass', 1500, 0.16, 0.02, 600);

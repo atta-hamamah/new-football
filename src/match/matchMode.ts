@@ -14,9 +14,11 @@ import { MatchStats } from './matchStats';
 import { passTargetFor, throughBallFor, throughIsOn } from './passing';
 import { type PauseMenu, pauseMenu } from './pauseMenu';
 import type { Session } from './session';
+import { postOf, postX, swipeIn } from './swipe';
 import { ATTACKS, DEFENCES, identityOf, parseTactics, TACTICS, type TeamTactics } from './tactics';
-import { type CallKind, FIREBALL, type Input, type MatchEvent, type Team } from './types';
-import type { ViewState } from './view';
+import { attackGoalY, type CallKind, FIREBALL, type Input, type MatchEvent, type Team } from './types';
+import { SLIDE_TIME } from './sim';
+import type { PlayerView, ViewState } from './view';
 
 /** What is shouted over a player, and in which colour (null: nothing). */
 const CALLS: Record<CallKind, { text: string; color: number }> = {
@@ -29,9 +31,17 @@ const CALLS: Record<CallKind, { text: string; color: number }> = {
   tackle: { text: 'TACKLE!', color: 0x78c8ff },
   volley: { text: 'FIRST TIME!', color: 0xff8a3d },
   block: { text: 'BLOCKED!', color: 0xffffff },
+  slide: { text: 'WHAT A TACKLE!', color: 0xffb03a },
 };
 /** A move of this many passes gets the crowd going. */
 const OLE = 5;
+
+/** Whether a sliding tackle would about get to the man on the ball, the way he is going: the button lights up. */
+function slideReaches(me: PlayerView, o: PlayerView | null): boolean {
+  if (!o || o.team === me.team || o.role === 0) return false;
+  const on = (o.sprinting ? 10 : 5) * SLIDE_TIME;
+  return Math.hypot(o.x + o.fx * on - me.x, o.y + o.fy * on - me.y) < 4.8;
+}
 
 /** What changed between two sets of tactics, in words. */
 function changed(a: TeamTactics, b: TeamTactics): string {
@@ -153,6 +163,7 @@ export class MatchMode implements Scene {
       this.controls.setCharge(charge);
       const holder = view.ball.owner >= 0 ? view.players[view.ball.owner] : null;
       if (holder) this.controls.setDefending(holder.team !== this.session.myTeam);
+      this.controls.setTackle(!!mine && view.state === 'play' && slideReaches(mine, holder), !!mine?.down);
       this.showFever(view);
       this.controls.setRunner(!!mine && holder === mine && view.state === 'play' && this.runnerOn(view, input));
       const myKickoff = view.state === 'kickoff' && view.ball.owner >= 0 && view.players[view.ball.owner]?.human === this.session.mySlot;
@@ -229,6 +240,16 @@ export class MatchMode implements Scene {
   private aim(v: ViewState, input: Input): PassAim | null {
     const from = v.ball.owner;
     if (from < 0 || v.players[from].human !== this.session.mySlot || (v.state !== 'play' && v.state !== 'kickoff')) return null;
+    const drag = swipeIn(input);
+    // A curve drawn from SHOOT: the way the ball is going to go.
+    if (input.shoot && drag && v.players[from].charge >= 0) {
+      const team = v.players[from].team;
+      return { from, to: -1, kind: 'shot', spot: { x: postX(postOf(drag)), y: attackGoalY(team) }, bend: drag.bend };
+    }
+    if (input.long && drag) {
+      const t = throughBallFor(v.players, from, drag.x, drag.y, (j) => v.players[j].running, true);
+      return { from, to: t.to, kind: 'lob', spot: t, bend: drag.bend };
+    }
     if (input.through) {
       const t = throughBallFor(v.players, from, input.mx, input.my, (j) => v.players[j].running);
       return { from, to: t.to, kind: 'through', spot: t };
@@ -303,7 +324,10 @@ export class MatchMode implements Scene {
         break;
       }
       case 'lunge':
-        sfx.swish();
+        if (v.players[e.by].sliding) {
+          sfx.slide();
+          if (v.players[e.by].human === this.session.mySlot) haptic(15);
+        } else sfx.swish();
         this.scene.slide(e.by);
         break;
       case 'call': {
@@ -312,6 +336,10 @@ export class MatchMode implements Scene {
           this.scene.ghost(e.by);
           sfx.swish();
           if (v.players[e.by].human === this.session.mySlot) haptic(15);
+        }
+        if (e.kind === 'slide') {
+          this.scene.shake(5);
+          if (v.players[e.by].human === this.session.mySlot) haptic(35);
         }
         if (e.kind === 'block') {
           sfx.save();

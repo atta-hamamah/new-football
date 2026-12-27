@@ -21,6 +21,9 @@ export interface PlayerView {
   calling: boolean;
   running: boolean;
   lunging: boolean;
+  /** In a sliding tackle, or on the ground after missing with one. */
+  sliding: boolean;
+  down: boolean;
   /** Shot charge 0..1 while a human holds SHOOT, else -1. */
   charge: number;
 }
@@ -38,6 +41,8 @@ export interface DuelView {
   power: number;
   ticks: number;
   window: number;
+  /** How much the shot bends (0 = straight). */
+  bend: number;
   /** Where the shot started (for drawing the ball's path). */
   sx: number;
   sy: number;
@@ -86,6 +91,8 @@ export function viewFromSim(sim: MatchSim): ViewState {
       calling: p.human < 0 && sim.brain[i].call > 0,
       running: sim.isRunning(i),
       lunging: p.human < 0 && (sim.brain[i].windup > 0 || sim.brain[i].lunge > 0),
+      sliding: sim.slideT[i] > 0,
+      down: sim.down[i] > 0 && sim.ball.owner !== i,
       charge: sim.chargeOf(i),
     })),
     duel:
@@ -104,6 +111,7 @@ export function viewFromSim(sim: MatchSim): ViewState {
             window: d.window,
             sx: d.sx,
             sy: d.sy,
+            bend: d.bend,
           }
         : null,
     shootout: sim.shootout?.view() ?? null,
@@ -120,7 +128,7 @@ export function viewFromSim(sim: MatchSim): ViewState {
 const STATES: MatchState[] = ['kickoff', 'play', 'duel', 'goal', 'ended', 'shootout'];
 const AREAS: ShotArea[] = ['own', 'long', 'danger', 'impossible'];
 const OUTCOMES = [null, 'goal', 'saved'] as const;
-const HEADER = 31;
+const HEADER = 32;
 const PER_PLAYER = 7;
 
 const EVENT_TYPES: MatchEvent['type'][] = ['kick', 'pass', 'steal', 'shot', 'goal', 'save', 'whistle', 'bounce', 'lunge', 'call', 'fever'];
@@ -275,11 +283,13 @@ export function encodeSnapshot(v: ViewState, events: readonly MatchEvent[]): Flo
     v.fever[0].left,
     v.fever[1].meter,
     v.fever[1].left,
+    d?.bend ?? 0,
   ]);
   let o = HEADER;
   for (const p of v.players) {
-    const flags = (p.sprinting ? 1 : 0) | (p.calling ? 2 : 0) | (p.running ? 4 : 0) | (p.lunging ? 8 : 0);
-    out.set([p.x, p.y, p.fx, p.fy, p.team * 8 + p.role, (p.human + 1) * 16 + flags, p.charge], o);
+    const flags =
+      (p.sprinting ? 1 : 0) | (p.calling ? 2 : 0) | (p.running ? 4 : 0) | (p.lunging ? 8 : 0) | (p.sliding ? 16 : 0) | (p.down ? 32 : 0);
+    out.set([p.x, p.y, p.fx, p.fy, p.team * 8 + p.role, (p.human + 1) * 64 + flags, p.charge], o);
     o += PER_PLAYER;
   }
   out[o++] = events.length;
@@ -316,6 +326,7 @@ export function decodeSnapshot(f: Float32Array): { view: ViewState; events: Matc
           window: f[22],
           sx: f[23],
           sy: f[24],
+          bend: f[31],
         }
       : null,
     players: [],
@@ -337,11 +348,13 @@ export function decodeSnapshot(f: Float32Array): { view: ViewState; events: Matc
       fy: f[o + 3],
       team: Math.floor(tr / 8) as Team,
       role: tr % 8,
-      human: Math.floor(hs / 16) - 1,
+      human: Math.floor(hs / 64) - 1,
       sprinting: (hs & 1) !== 0,
       calling: (hs & 2) !== 0,
       running: (hs & 4) !== 0,
       lunging: (hs & 8) !== 0,
+      sliding: (hs & 16) !== 0,
+      down: (hs & 32) !== 0,
       charge: f[o + 6],
     });
     o += PER_PLAYER;

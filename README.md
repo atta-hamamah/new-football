@@ -31,14 +31,15 @@ Landscape; you always attack to the right.
 - Four buttons in a diamond, like a console pad: **PASS** at the bottom, **SHOOT** on the left, **LONG** on the right, **THROUGH** on top.
 - **PASS**: a ground pass to the nearest teammate the stick points at (no direction → nearest of all). Teammates off screen show as numbered markers on the edge, pointing at them.
 - **THROUGH**: into the space ahead of a teammate, who runs onto it (the button lights up when one is away and would win the race to it). **LONG**: over the top to the far one that way; nobody can touch it until it lands. Hold either to see where it will go, let go to play it.
-- Without the ball the buttons change: **SWITCH** (PASS) takes the player nearest the ball, and holding **CHASE** (SHOOT) runs at it.
+- Without the ball the buttons change: **SWITCH** (SHOOT) takes the player nearest the ball, and holding **CHASE** (PASS) hunts it down, cutting across the path of the man who has it. **TACKLE** (LONG) is a sliding tackle: your player throws himself a short way (under 4 m) at the ball. If he gets there it is his and the other man is left standing; if he misses he is on the ground, hardly moving, for about a second. The button glows when he is close enough; a cut, timed right, still beats him.
 - **SHOOT**: hold to power up, release to shoot. The longer you hold, the faster the ball, and the less time the keeper has. **Full power = 🔥 fireball.**
 - Aiming: the held stick picks the target. Push up for the top post, down for the bottom post, centred (or straight ahead) for the middle. Push it to the edge to shoot high. You can't shoot from your own half.
+- **Bending it**: drag from SHOOT instead of just pressing it, and the shot curves to the left or the right, the way your finger did. It is always one gentle curve, never more than about 1.8 m sideways from 16 m. The drag points at the post (straight at goal, it curls in to the far side); power and height work as for any shot. A curved shot can go round a man in its way and is a little harder for the keeper to read. Drag from LONG for a long through ball: over the top, curving the same way, into space for a runner. The line on the pitch shows where it will go before you let go. A plain press of either works as always.
 - Shot rules: outside the box the keeper must guess the side; weak shots from range are always saved, and so are shots down the middle (unless it's a fireball). Inside the box he must guess side _and_ height. In the six-yard box it always goes in. A defender standing right in the path of a shot blocks it (not a fireball, not in the six-yard box), so work a yard first.
 - Beating a man: a computer defender holds you up, then glows red and lunges. Flick the stick back against your run to **cut** the ball away from him: a missed lunge leaves him off balance.
 - The ring and dashes show who PASS would find. Teammates sending out green rings are calling for it; a gold streak is a run in behind.
 - When they shoot at you: push the stick toward the ball (to the edge for a high dive) and tap a button to dive. If you don't tap in time, the keeper dives where your stick points.
-- Keyboard: `WASD`/arrows to move, `Shift` to sprint, `J`/`Space` to pass, hold `K` to shoot, `L` long ball, `I` through ball, `F` fever.
+- Keyboard: `WASD`/arrows to move, `Shift` to sprint, `J`/`Space` to pass, hold `K` to shoot, `L` long ball (sliding tackle without the ball), `I` through ball, `F` fever.
 
 ### Fever
 
@@ -85,6 +86,14 @@ npx cap open ios       # Xcode (on a Mac) → Run
 ```
 
 CI builds a debug **APK** on every push. Download it from the run's artifacts (`spot-kick-android-debug-apk`) and install it on an Android phone. iOS is compiled for the simulator in CI. Installing on an iPhone needs a Mac with Xcode, or a cloud build service, plus an Apple Developer account.
+
+### Google Play release
+
+1. Raise `versionCode` (and `versionName`) in `android/app/build.gradle`: Google refuses a number it has seen.
+2. `npm run build && npx cap sync android`, then `./gradlew bundleRelease` in `android/` (Java 21).
+3. Upload `android/app/build/outputs/bundle/release/app-release.aab` in Play Console.
+
+Release builds are signed with the upload key in `~/keystores/spot-kick/` (`upload.jks` and `keystore.properties`), which is not in the repo: back it up. Store texts, graphics and screenshots are in `store/google-play/`. `npm run store-art` redraws the icons, splash screens and banner. `scripts/promo-record.ts` and `scripts/promo-cut.ts` film and cut the trailer.
 
 ## How it's built
 

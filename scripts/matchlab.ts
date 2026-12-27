@@ -5,7 +5,7 @@
 
 import { bestPass } from '../src/match/ai';
 import { throughBallFor } from '../src/match/passing';
-import { MatchSim } from '../src/match/sim';
+import { FLAT_OUT, MatchSim } from '../src/match/sim';
 import { DEFAULT_TACTICS, type TeamTactics } from '../src/match/tactics';
 import { HALF_L, HALF_W, type Input, NO_INPUT, PLAYERS_PER_TEAM, shotArea, type Team } from '../src/match/types';
 
@@ -36,6 +36,9 @@ export interface Report {
   /** Fevers per team, and goals scored during one. */
   fevers: [number, number];
   hot: number;
+  /** Sliding tackles, and how many won the ball. */
+  slides: number;
+  slid: number;
   poss0: number;
 }
 
@@ -57,7 +60,10 @@ function thumb(sim: MatchSim, slot: number, mem: { wait: number; hold: number; d
   if (sim.state === 'kickoff') return { ...NO_INPUT, pass: sim.tick % 20 < 4 };
   if (sim.ball.owner !== h.controlled) {
     if (sim.possession() === p.team) return NO_INPUT;
-    return { ...NO_INPUT, pass: true };
+    // Slides in now and then when he is close, not always wisely.
+    const o = sim.ball.owner >= 0 ? sim.players[sim.ball.owner] : null;
+    const long = !!o && sim.tick % 40 < 2 && Math.hypot(o.x - p.x, o.y - p.y) < 4.5;
+    return { ...NO_INPUT, pass: true, long };
   }
   let near = 99;
   let ex = 0;
@@ -143,6 +149,8 @@ export function play(
     crowd: 0,
     fevers: [0, 0],
     hot: 0,
+    slides: 0,
+    slid: 0,
     poss0: 0,
   };
   let held = 0;
@@ -165,6 +173,8 @@ export function play(
         if (hot[e.team]) r.hot++;
       }
       if (e.type === 'fever') r.fevers[e.team]++;
+      if (e.type === 'lunge' && sim.slideT[e.by] > 0) r.slides++;
+      if (e.type === 'call' && e.kind === 'slide') r.slid++;
       if (e.type === 'shot') {
         r.shots[sim.teamOf(e.by)]++;
         if (e.area !== 'long') r.box++;
@@ -202,7 +212,7 @@ export function play(
       all++;
       r.jerk += dv * 60;
       const sp = Math.hypot(p.vx, p.vy);
-      if (sp > 8.6) r.sprint++;
+      if (sp > FLAT_OUT) r.sprint++;
       if (p.team === poss) {
         off++;
         if (sp < 1) r.idle++;
@@ -261,7 +271,7 @@ const f = (n: number, d = 1) => n.toFixed(d);
 export function line(label: string, r: Report): string {
   return (
     `${label.padEnd(16)} goals ${f(r.goals[0])}-${f(r.goals[1])}  shots ${f(r.shots[0])}-${f(r.shots[1])} (box ${f(r.box)})  ` +
-    `passes ${f(r.passes, 0)} done ${f((100 * r.done) / (r.done + r.cut || 1), 0)}% cut ${f(r.cut)}  tackles ${f(r.tackles)}  fever ${f(r.fevers[0])}-${f(r.fevers[1])} (${f(r.hot)} goals)  poss ${f(r.poss0 * 100, 0)}%\n` +
+    `passes ${f(r.passes, 0)} done ${f((100 * r.done) / (r.done + r.cut || 1), 0)}% cut ${f(r.cut)}  tackles ${f(r.tackles)} (slides ${f(r.slid)} of ${f(r.slides)})  fever ${f(r.fevers[0])}-${f(r.fevers[1])} (${f(r.hot)} goals)  poss ${f(r.poss0 * 100, 0)}%\n` +
     `${''.padEnd(16)} options ${f(r.options, 2)}  gap ${f(r.pressure)}m  spell ${f(r.spell)}s  idle ${f(r.idle * 100, 0)}%  ` +
     `sprint ${f(r.sprint * 100, 0)}%  accel ${f(r.jerk)}  closest pair ${f(r.crowd)}m`
   );
