@@ -11,6 +11,8 @@ export function h<K extends keyof HTMLElementTagNameMap>(
     style?: string;
     disabled?: boolean;
     title?: string;
+    href?: string;
+    target?: string;
     [data: `data-${string}`]: string;
   } = {},
   ...children: Child[]

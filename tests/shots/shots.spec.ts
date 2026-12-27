@@ -1,11 +1,12 @@
 // Review screenshots of every main screen on a landscape phone (npm run shots).
-// Saved to test-results/shots/ (or $SHOTS_DIR). The game clock is frozen for each
+// Saved to test-results/shots/ (or $SHOTS_DIR), at 844x390 (or $SHOTS_SIZE: Google Play wants 960x540). The game clock is frozen for each
 // in-match picture, so moments like the fireball land exactly.
 
 import { expect, test, type Page } from '@playwright/test';
 
 const OUT = process.env.SHOTS_DIR ?? 'test-results/shots';
-const phone = { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true };
+const [width, height] = (process.env.SHOTS_SIZE ?? '844x390').split('x').map(Number);
+const phone = { viewport: { width, height }, deviceScaleFactor: 2, hasTouch: true, isMobile: true };
 
 interface Hooks {
   __game: { stage: { app: { ticker: { speed: number } } } };
@@ -150,15 +151,15 @@ test('Wi-Fi lobby and match', async ({ browser }) => {
   const joinPage = await (await browser.newContext(phone)).newPage();
   await hostPage.goto('/');
   await hostPage.click('#host-wifi');
-  await hostPage.fill('#name', 'Atta');
+  await hostPage.fill('#name', 'Alex');
   await hostPage.click('#name-ok');
   await joinPage.goto('/');
   await joinPage.click('#join-wifi');
   await joinPage.fill('#name', 'Sam');
   await joinPage.click('#name-ok');
-  await expect(joinPage.locator('.game', { hasText: 'Atta' })).toBeVisible();
+  await expect(joinPage.locator('.game', { hasText: 'Alex' })).toBeVisible();
   await shot(joinPage, '13-wifi-games');
-  await joinPage.locator('.game', { hasText: 'Atta' }).click();
+  await joinPage.locator('.game', { hasText: 'Alex' }).click();
   await expect(hostPage.locator('.lobby-player')).toHaveCount(2);
   await shot(hostPage, '14-wifi-lobby-host');
   await shot(joinPage, '15-wifi-lobby-joiner');

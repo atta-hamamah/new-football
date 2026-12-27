@@ -12,3 +12,7 @@ android/local.properties
 ios/App/Pods/
 ios/App/build/
 ios/DerivedData/
+
+# store uploads, too big for git: the signed bundle and the promo video (it is on YouTube)
+store/google-play/*.aab
+store/google-play/*.webm
