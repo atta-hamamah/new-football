@@ -124,9 +124,9 @@ function NO_INPUT_AIM(sim: MatchSim, i: number): Input {
 
 export function play(
   seed: number,
-  o: { human?: boolean; two?: boolean; difficulty?: number; plans?: Partial<TeamTactics>[] } = {},
+  o: { human?: boolean; two?: boolean; difficulty?: number; plans?: Partial<TeamTactics>[]; pace?: number; plays?: TeamTactics } = {},
 ): Report {
-  const sim = new MatchSim({ duration: 180, difficulty: o.difficulty ?? 1, seed });
+  const sim = new MatchSim({ duration: 180, difficulty: o.difficulty ?? 1, seed, pace: o.pace, plays: o.plays });
   if (o.human) sim.addHuman(0, 0, 'bot');
   if (o.two) sim.addHuman(1, 1, 'bot too');
   o.plans?.forEach((t, k) => sim.setTactics(k as Team, { ...DEFAULT_TACTICS, ...t }));

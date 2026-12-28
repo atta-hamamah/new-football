@@ -31,7 +31,7 @@ function noWifiScreen(back: () => void): void {
       h(
         'p',
         { class: 'tagline' },
-        'Wi-Fi play works in the Spot Kick app on iPhone and Android: phones on the same Wi-Fi find each other automatically.',
+        'Wi-Fi play works in the Super Sevens app on iPhone and Android: phones on the same Wi-Fi find each other automatically.',
       ),
       h(
         'p',
@@ -139,7 +139,7 @@ export async function hostLobby(stage: Stage, back: () => void): Promise<void> {
             h(
               'div',
               {},
-              h('p', { class: 'tagline' }, `Friends on this Wi-Fi tap “Join a game” and pick “${name}”.`),
+              h('p', { class: 'tagline' }, `Friends on this Wi-Fi tap “Join on Wi-Fi” and pick “${name}”.`),
               h(
                 'div',
                 { class: 'col' },
@@ -202,7 +202,7 @@ export async function joinLobby(stage: Stage, back: () => void): Promise<void> {
         'div',
         { class: 'menu lobby' },
         h('div', { class: 'head' }, h('button', { class: 'icon-btn', onclick: leave }, '←'), h('h2', {}, 'JOIN A GAME'), h('span', {})),
-        h('p', { class: 'tagline' }, 'Ask a friend to tap “Host a game”.'),
+        h('p', { class: 'tagline' }, 'Ask a friend to tap “Host on Wi-Fi”.'),
         list,
       ),
     );

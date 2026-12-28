@@ -1,0 +1,65 @@
+// The clubs you meet in a season: seven in each division, weakest first. Each has its colours, its way of
+// playing and how good it is.
+
+import type { TacticDef, TeamTactics } from '../match/tactics';
+import type { TeamKit } from '../render/matchScene';
+
+/** 3 is where you start, 1 is the top. */
+export type Division = 1 | 2 | 3;
+
+export interface Club {
+  name: string;
+  kit: TeamKit;
+  tactics: TeamTactics;
+  /** The computer's level (0 easy, 1 normal, 2 hard), and how fast its players are against that level's usual. */
+  difficulty: 0 | 1 | 2;
+  pace: number;
+  /** How it does against the rest of its division (0..1): for the matches you don't play. */
+  strength: number;
+}
+
+const LIME = 0x7cff4f;
+const PINK = 0xff5fc8;
+
+function club(
+  name: string,
+  [color, trim, shorts]: [number, number, number],
+  [style, attack, defence]: [TacticDef['id'], TeamTactics['attack'], TeamTactics['defence']],
+  difficulty: 0 | 1 | 2,
+  pace: number,
+  strength: number,
+  keeper = LIME,
+): Club {
+  return { name, kit: { color, trim, shorts, keeper }, tactics: { style, attack, defence }, difficulty, pace, strength };
+}
+
+/** You always play in blue, so nobody here does; and nobody in the green of the grass. */
+export const CLUBS: Record<Division, readonly Club[]> = {
+  3: [
+    club('Sandpit', [0xe9c46a, 0x5a3e1b, 0x5a3e1b], ['balanced', 'standard', 'standard'], 0, 1, 0.1),
+    club('Old Mill', [0x8a5a3c, 0xffffff, 0xffffff], ['balanced', 'wings', 'standard'], 0, 1.05, 0.25),
+    club('Harbour', [0xf4f6fb, 0xe8364b, 0x1a2036], ['possession', 'standard', 'standard'], 1, 0.93, 0.4),
+    club('Night Owls', [0x5b3a8c, 0xffd166, 0x1a1030], ['balanced', 'standard', 'block'], 1, 0.95, 0.5),
+    club('Ironside', [0x6f7687, 0xffffff, 0x20242e], ['direct', 'standard', 'man'], 1, 0.97, 0.6),
+    club('Red Foxes', [0xe4572e, 0xffffff, 0xffffff], ['direct', 'onetwo', 'standard'], 1, 0.98, 0.7),
+    club('Rovers', [0xe8364b, 0x1a1a1a, 0xffffff], ['balanced', 'onetwo', 'press'], 1, 1, 0.85),
+  ],
+  2: [
+    club('Comets', [0xff8a1f, 0xffffff, 0x1a2036], ['balanced', 'wings', 'standard'], 1, 1.01, 0.1),
+    club('Stonegate', [0x3a3f4b, 0xffb03a, 0x3a3f4b], ['balanced', 'standard', 'block'], 1, 1.02, 0.25),
+    club('Kingsway', [0x7b1e3b, 0xffd166, 0xffffff], ['possession', 'onetwo', 'standard'], 1, 1.04, 0.4),
+    club('Vipers', [0xffe14d, 0x1a1a1a, 0x1a1a1a], ['direct', 'fluid', 'press'], 2, 0.95, 0.5, PINK),
+    club('Highland', [0xf4f6fb, 0x7b1e3b, 0x7b1e3b], ['balanced', 'wings', 'man'], 2, 0.96, 0.6),
+    club('Corsairs', [0x15171f, 0xe8364b, 0x15171f], ['direct', 'standard', 'block'], 2, 0.97, 0.7),
+    club('Thunder', [0x9b30d9, 0xffffff, 0xffffff], ['balanced', 'fluid', 'press'], 2, 0.98, 0.85),
+  ],
+  1: [
+    club('Sharks', [0x9aa5b8, 0x1a2036, 0x1a2036], ['direct', 'wings', 'man'], 2, 0.99, 0.1),
+    club('Falcons', [0xd9731a, 0x1a1a1a, 0x1a1a1a], ['direct', 'onetwo', 'press'], 2, 1, 0.25),
+    club('Black Bears', [0x20242e, 0xffffff, 0xffffff], ['balanced', 'standard', 'block'], 2, 1.01, 0.4),
+    club('Phoenix', [0xff4d6d, 0xffd166, 0x7b1e3b], ['balanced', 'fluid', 'standard'], 2, 1.02, 0.5),
+    club('Royals', [0x6a2fb5, 0xffd166, 0xffffff], ['possession', 'onetwo', 'man'], 2, 1.03, 0.6),
+    club('Titans', [0xc9142b, 0xffffff, 0xc9142b], ['direct', 'wings', 'press'], 2, 1.04, 0.72),
+    club('Legends', [0xffd34d, 0x7b1e3b, 0xffffff], ['balanced', 'fluid', 'press'], 2, 1.05, 0.9, PINK),
+  ],
+};

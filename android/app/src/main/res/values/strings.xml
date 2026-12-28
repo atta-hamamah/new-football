@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Spot Kick</string>
-    <string name="title_activity_main">Spot Kick</string>
+    <string name="app_name">Super Sevens</string>
+    <string name="title_activity_main">Super Sevens</string>
     <string name="package_name">com.attahamamah.spotkick</string>
     <string name="custom_url_scheme">com.attahamamah.spotkick</string>
 </resources>

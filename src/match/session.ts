@@ -1,6 +1,7 @@
 // A Session feeds the match screen: it advances the game (or receives it from the
 // network) and returns what to draw. Local play and Wi-Fi play share the same screen.
 
+import type { TeamKit } from '../render/matchScene';
 import { MatchSim } from './sim';
 import { DEFAULT_TACTICS, type TeamTactics } from './tactics';
 import { DT, type Input, type MatchEvent, type Team } from './types';
@@ -23,6 +24,21 @@ export interface Session {
   paused: boolean;
   /** Picks what my team plays (the view shows what each team is playing). */
   setTactics(t: TeamTactics): void;
+  /** Colours and names of the two teams, when it is not simply you against the computer. */
+  readonly kits?: readonly [TeamKit, TeamKit];
+  readonly teams?: readonly [string, string];
+  /** The match counts for something: told how it ended (and whether I won the penalties), says what that was worth. */
+  finish?(mine: number, theirs: number, pens: boolean | null): string;
+}
+
+/** A match of a season: who you play, and what becomes of the result. */
+export interface Fixture {
+  kits: readonly [TeamKit, TeamKit];
+  names: readonly [string, string];
+  /** What they play, and how fast they are (1 = as usual at that level). */
+  theirs: TeamTactics;
+  pace: number;
+  finish: NonNullable<Session['finish']>;
 }
 
 /** Most ticks run in one frame (0.25 s): more than a 5 fps frame needs (see Stage). */
@@ -63,7 +79,11 @@ export class LocalSession implements Session {
   readonly mySlot = 0;
   readonly myTeam: Team = 0;
   readonly names = new Map<number, string>([[0, 'YOU']]);
-  readonly canRestart = true;
+  /** A match that counts is played once. */
+  readonly canRestart: boolean;
+  readonly kits?: readonly [TeamKit, TeamKit];
+  readonly teams?: readonly [string, string];
+  readonly finish?: NonNullable<Session['finish']>;
   readonly canPause = true;
   paused = false;
   private readonly runner: SimRunner;
@@ -72,9 +92,20 @@ export class LocalSession implements Session {
     difficulty: number,
     duration = 180,
     public tactics: TeamTactics = DEFAULT_TACTICS,
+    fixture?: Fixture,
   ) {
+    this.canRestart = !fixture;
+    this.kits = fixture?.kits;
+    this.teams = fixture?.names;
+    this.finish = fixture?.finish;
     this.runner = new SimRunner(() => {
-      const sim = new MatchSim({ duration, difficulty, seed: (Math.random() * 2 ** 32) >>> 0 });
+      const sim = new MatchSim({
+        duration,
+        difficulty,
+        seed: (Math.random() * 2 ** 32) >>> 0,
+        pace: fixture?.pace,
+        plays: fixture?.theirs,
+      });
       sim.addHuman(0, 0, 'YOU');
       sim.setTactics(0, this.tactics);
       return sim;

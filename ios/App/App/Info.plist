@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-        <string>Spot Kick</string>
+        <string>Super Sevens</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -62,7 +62,7 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Spot Kick uses your Wi-Fi network to find and play 6v6 matches with friends nearby.</string>
+	<string>Super Sevens uses your Wi-Fi network to find and play 7v7 matches with friends nearby.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_spotkick._tcp</string>

@@ -63,6 +63,28 @@ test('home, how to play, and penalties after a draw', async ({ browser }) => {
   await shot(page, '04-penalty-saving');
 });
 
+test('season: the table and the next match', async ({ browser }) => {
+  const page = await (await browser.newContext(phone)).newPage();
+  await page.goto('/');
+  // Four rounds into a season in Division 2, by way of the save file.
+  await page.evaluate(() => {
+    const m = (a: number, b: number, ga: number, gb: number, pens?: 0 | 1) => ({ a, b, ga, gb, ...(ga === gb ? { pens } : {}) });
+    const rounds = [
+      [m(0, 1, 3, 1), m(2, 7, 1, 2), m(3, 6, 2, 2, 1), m(4, 5, 3, 1)],
+      [m(0, 2, 2, 2, 0), m(3, 1, 2, 0), m(4, 7, 1, 1, 0), m(5, 6, 0, 1)],
+      [m(0, 3, 4, 2), m(4, 2, 3, 0), m(5, 1, 2, 1), m(6, 7, 2, 3)],
+      [m(0, 4, 1, 2), m(5, 3, 2, 1), m(6, 2, 3, 1), m(7, 1, 2, 0)],
+    ];
+    const season = { name: 'Blue Stars', number: 2, division: 2, seed: 7, rounds, titles: { 1: 0, 2: 0, 3: 1 } };
+    localStorage.setItem('spot-kick:v1', JSON.stringify({ season }));
+  });
+  await page.reload();
+  await page.waitForTimeout(2500);
+  await page.click('#season');
+  await expect(page.locator('.standings')).toBeVisible();
+  await shot(page, '05-season');
+});
+
 test('7v7 vs computer: charge, fireball, save', async ({ browser }) => {
   const page = await (await browser.newContext(phone)).newPage();
   await page.goto('/');

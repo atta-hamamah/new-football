@@ -29,7 +29,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Local Wi-Fi multiplayer for Spot Kick.
+ * Local Wi-Fi multiplayer for Super Sevens.
  *
  * Host: opens a TCP server and advertises it with Android NSD (Bonjour / mDNS) as "_spotkick._tcp".
  * Client: discovers those services, connects, and exchanges length-prefixed binary frames.
@@ -143,7 +143,7 @@ public class LanNetPlugin extends Plugin {
 
     @PluginMethod
     public void startHost(PluginCall call) {
-        String name = call.getString("name", "Spot Kick");
+        String name = call.getString("name", "Super Sevens");
         stopHostInternal();
         io.execute(() -> {
             try {

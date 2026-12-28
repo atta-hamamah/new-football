@@ -78,8 +78,11 @@ export function aiThink(sim: MatchSim, i: number, formationOnly: boolean): AiMov
   if (tackle) return tackle;
 
   if (b.passTarget === i) {
-    // A through ball: flat out after it.
-    if (sim.passTo) return seek(p.x, p.y, sim.passTo.x, sim.passTo.y, SPRINT, 0.4);
+    // A ball into space or over the top: flat out after it, until he has it.
+    if (sim.runner === i && sim.intoSpace) {
+      const m = sim.meetPoint(i);
+      return seek(p.x, p.y, m.x, m.y, SPRINT, 0.4);
+    }
     const run = sim.passRun;
     // A ground pass is aimed into the run: keep going and it arrives at your feet.
     if (!b.flying && Math.hypot(run.x, run.y) > 1.5) return { vx: run.x, vy: run.y };

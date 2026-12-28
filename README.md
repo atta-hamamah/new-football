@@ -1,6 +1,6 @@
-# Spot Kick ⚽
+# Super Sevens ⚽
 
-7v7 arcade football for phones, seen from above: against the computer (Easy / Normal / Hard) or **with friends on the same Wi-Fi**. Pick your team's tactics, play triangles, time your runs past the last defender. Every shot turns into a duel with the keeper, and a drawn match is settled on penalties.
+7v7 arcade football for phones, seen from above: a **season** over three divisions, a quick match against the computer (Easy / Normal / Hard), or **with friends on the same Wi-Fi**. Pick your team's tactics, play triangles, time your runs past the last defender. Every shot turns into a duel with the keeper, and a drawn match is settled on penalties.
 
 Built with TypeScript + PixiJS, packaged for iPhone and Android with Capacitor.
 
@@ -41,6 +41,14 @@ Landscape; you always attack to the right.
 - When they shoot at you: push the stick toward the ball (to the edge for a high dive) and tap a button to dive. If you don't tap in time, the keeper dives where your stick points.
 - Keyboard: `WASD`/arrows to move, `Shift` to sprint, `J`/`Space` to pass, hold `K` to shoot, `L` long ball (sliding tackle without the ball), `I` through ball, `F` fever.
 
+### Passes find their man
+
+Whoever a pass is for goes to it by himself until he has it, whatever the stick is doing: PASS, LONG, THROUGH and a dragged LONG alike. The stick is his again the moment he has the ball.
+
+### Season
+
+Eight teams, seven matches of three minutes: everyone plays everyone once, and the other matches of the round are played for you. A win is 3 points, a win on penalties 2, a defeat on penalties 1. The top two go up a division, the last two go down (you start in Division 3, and Division 1 is the one to win). Each of the 21 clubs has its colours, its tactics and its level: the weakest come first and the strongest waits on the last day. Leave a match half way and it is still there to play. Everything is saved on the phone.
+
 ### Fever
 
 Playing well fills the flame at the top right: passes (more in a long move, next to nothing to and fro between two players), tackles, interceptions, cuts, give-and-goes, saves, and a little for conceding. When it burns, tap it (`F` on a keyboard): for six seconds the whole team runs faster without tiring and every shot is a fireball. It ends when somebody scores. The other side has one too: a flame by their name means it is ready.
@@ -66,16 +74,16 @@ On Wi-Fi each team has its own: set them in the lobby (the first player on a tea
 
 ## Scripts
 
-| Command                   | What it does                                                                                                                                                              |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run dev`             | Dev server                                                                                                                                                                |
-| `npm run build`           | Type-check + production web build into `dist/`                                                                                                                            |
-| `npm test`                | Unit tests: match rules, tactics, AI, shootout, netcode                                                                                                                   |
-| `npm run test:e2e`        | Playwright: a match vs computer, a two-phone Wi-Fi game, and a shootout                                                                                                   |
-| `npm run shots`           | Landscape-phone screenshots of every main screen into `test-results/shots/`                                                                                               |
-| `npm run lab`             | Plays whole 7v7 matches headlessly and measures the football (passing, movement, difficulty). `npm run lab -- tactics` plays every attack plan against every defence plan |
-| `npm run lan-dev`         | Wi-Fi stand-in relay for browser multiplayer                                                                                                                              |
-| `npm run lint` / `format` | Prettier                                                                                                                                                                  |
+| Command                   | What it does                                                                                                                                                                                                               |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`             | Dev server                                                                                                                                                                                                                 |
+| `npm run build`           | Type-check + production web build into `dist/`                                                                                                                                                                             |
+| `npm test`                | Unit tests: match rules, tactics, AI, shootout, netcode                                                                                                                                                                    |
+| `npm run test:e2e`        | Playwright: a match vs computer, a two-phone Wi-Fi game, and a shootout                                                                                                                                                    |
+| `npm run shots`           | Landscape-phone screenshots of every main screen into `test-results/shots/`                                                                                                                                                |
+| `npm run lab`             | Plays whole 7v7 matches headlessly and measures the football (passing, movement, difficulty). `npm run lab -- tactics` plays every attack plan against every defence plan, `npm run lab -- clubs` every club of the season |
+| `npm run lan-dev`         | Wi-Fi stand-in relay for browser multiplayer                                                                                                                                                                               |
+| `npm run lint` / `format` | Prettier                                                                                                                                                                                                                   |
 
 ## Phone apps
 
@@ -85,7 +93,7 @@ npx cap open android   # Android Studio → Run
 npx cap open ios       # Xcode (on a Mac) → Run
 ```
 
-CI builds a debug **APK** on every push. Download it from the run's artifacts (`spot-kick-android-debug-apk`) and install it on an Android phone. iOS is compiled for the simulator in CI. Installing on an iPhone needs a Mac with Xcode, or a cloud build service, plus an Apple Developer account.
+CI builds a debug **APK** on every push. Download it from the run's artifacts (`super-sevens-android-debug-apk`) and install it on an Android phone. iOS is compiled for the simulator in CI. Installing on an iPhone needs a Mac with Xcode, or a cloud build service, plus an Apple Developer account.
 
 ### Google Play release
 
@@ -93,7 +101,7 @@ CI builds a debug **APK** on every push. Download it from the run's artifacts (`
 2. `npm run build && npx cap sync android`, then `./gradlew bundleRelease` in `android/` (Java 21).
 3. Upload `android/app/build/outputs/bundle/release/app-release.aab` in Play Console.
 
-Release builds are signed with the upload key in `~/keystores/spot-kick/` (`upload.jks` and `keystore.properties`), which is not in the repo: back it up. Store texts, graphics and screenshots are in `store/google-play/`. `npm run store-art` redraws the icons, splash screens and banner. `scripts/promo-record.ts` and `scripts/promo-cut.ts` film and cut the trailer.
+Release builds are signed with the upload key in `~/keystores/spot-kick/` (`upload.jks` and `keystore.properties`), which is not in the repo: back it up. Store texts, graphics and screenshots are in `store/google-play/`. `npm run store-art` redraws the logo, icons, splash screens and banner. `scripts/promo-record.ts` and `scripts/promo-cut.ts` film and cut the trailer.
 
 ## How it's built
 
@@ -101,6 +109,7 @@ Release builds are signed with the upload key in `~/keystores/spot-kick/` (`uplo
 src/
   duel/      Goal geometry shared by shots in a match and penalties
   shootout/  Penalties after a draw: rules, the computer as keeper and taker, the screen
+  season/    The season: clubs, fixtures, table, promotion, and its screen
   match/     7v7: simulation (60 Hz, authoritative), tactics, controls, view/snapshots
     ai/      Computer players: attack (space, runs, passing), carrier, defence (press, mark, tackle)
   net/       Wi-Fi: protocol, host, client, transports (native plugin, dev relay, in-memory)

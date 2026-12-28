@@ -13,6 +13,8 @@ export function h<K extends keyof HTMLElementTagNameMap>(
     title?: string;
     href?: string;
     target?: string;
+    src?: string;
+    alt?: string;
     [data: `data-${string}`]: string;
   } = {},
   ...children: Child[]

@@ -78,4 +78,4 @@ wss.on('connection', (ws) => {
   });
 });
 
-console.log(`Spot Kick LAN dev relay on ws://0.0.0.0:${PORT}`);
+console.log(`Super Sevens LAN dev relay on ws://0.0.0.0:${PORT}`);

@@ -2,7 +2,7 @@ import Capacitor
 import Foundation
 import Network
 
-/// Local Wi-Fi multiplayer for Spot Kick.
+/// Local Wi-Fi multiplayer for Super Sevens.
 ///
 /// Host: a TCP listener advertised over Bonjour as "_spotkick._tcp".
 /// Client: browses for those services and connects to one.
@@ -81,7 +81,7 @@ public class LanNetPlugin: CAPPlugin, CAPBridgedPlugin {
     // MARK: host
 
     @objc func startHost(_ call: CAPPluginCall) {
-        let name = call.getString("name") ?? "Spot Kick"
+        let name = call.getString("name") ?? "Super Sevens"
         queue.async {
             self.stopHostInternal()
             do {

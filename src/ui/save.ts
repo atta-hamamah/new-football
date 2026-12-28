@@ -1,5 +1,6 @@
 // Per-device save data. Storage may be unavailable (private mode), so all access is guarded.
 
+/** From the game's first name: changing it would lose what people have saved. */
 const KEY = 'spot-kick:v1';
 
 export interface SaveData {
@@ -7,12 +8,15 @@ export interface SaveData {
   playerName: string;
   /** What the player's team plays: style, attack and defence (see match/tactics.ts). */
   tactics: { style: string; attack: string; defence: string };
+  /** The season being played (see season/season.ts), checked when it is read. */
+  season: unknown;
 }
 
 const fresh = (): SaveData => ({
   muted: false,
   playerName: '',
   tactics: { style: 'balanced', attack: 'standard', defence: 'standard' },
+  season: null,
 });
 
 export function load(): SaveData {

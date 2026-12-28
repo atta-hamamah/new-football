@@ -142,6 +142,10 @@ export interface MatchConfig {
   /** 0 easy, 1 normal, 2 hard (computer-controlled players). */
   difficulty: number;
   seed: number;
+  /** How fast the computer's players are against the usual at that difficulty (1). */
+  pace?: number;
+  /** What the computer plays when it isn't chasing or protecting a result. Left out, it picks for itself. */
+  plays?: TeamTactics;
 }
 
 export interface Human {
@@ -198,6 +202,12 @@ export class MatchSim {
   passPace = 0;
   /** A long through ball in the air: from where to where, the curve it flies, and how far into its time it is (seconds). */
   flight: { s: { x: number; y: number }; to: { x: number; y: number }; bend: number; t: number; dur: number } | null = null;
+  /**
+   * Who our pass is for, or -1: he goes to it by himself, whatever the stick says, until somebody has it. Played
+   * into space or over the top (THROUGH, LONG, or both in one) he has to run after it.
+   */
+  runner = -1;
+  intoSpace = false;
   /** How far a through ball has to go in all (m). */
   private passLength = 0;
   /** Seconds a through ball has been lying at its spot. */
@@ -285,6 +295,7 @@ export class MatchSim {
     }
     // The computer picks its own plans; possession is for seeing out a lead (see adaptTactics).
     const pick = (k: number): TeamTactics => {
+      if (cfg.plays) return { ...cfg.plays };
       const n = (cfg.seed >>> 0) + k;
       return {
         style: n % 2 ? 'direct' : 'balanced',
@@ -385,6 +396,7 @@ export class MatchSim {
     this.lastPasser = -1;
     this.passTo = null;
     this.flight = null;
+    this.runner = -1;
     this.beyond.fill(0);
     this.lastGoal = null;
     this.legs.fill(1);
@@ -527,12 +539,26 @@ export class MatchSim {
     };
   }
 
+  /** Where the man running onto the ball should run to: the spot it is played to, and once it is near him, to meet it. */
+  meetPoint(i: number): { x: number; y: number } {
+    const b = this.ball;
+    if (this.passTo || this.flight || b.flying) return this.receivePoint();
+    const p = this.players[i];
+    const t = Math.hypot(b.x - p.x, b.y - p.y) / (SPRINT + Math.hypot(b.vx, b.vy));
+    return {
+      x: Math.max(-HALF_W + 0.5, Math.min(HALF_W - 0.5, b.x + b.vx * t)),
+      y: Math.max(-HALF_L + 0.5, Math.min(HALF_L - 0.5, b.y + b.vy * t)),
+    };
+  }
+
   // --- actions ---------------------------------------------------------------------------------
 
   kick(i: number, vx: number, vy: number, passTarget = -1, vz = 0): void {
     const b = this.ball;
     this.passTo = null;
     this.flight = null;
+    this.runner = passTarget;
+    this.intoSpace = false;
     this.passPace = PASS_SPEED;
     b.owner = -1;
     b.lastTouch = i;
@@ -573,6 +599,7 @@ export class MatchSim {
     this.lastPasser = i;
     this.volley = this.rng.chance(0.6);
     this.kick(i, ((aimX - b.x) / ad) * speed, ((aimY - b.y) / ad) * speed, target, vz);
+    this.intoSpace = lofted;
     this.emit({ type: 'pass', from: i, to: target });
     onPass(this, i, target);
   }
@@ -609,6 +636,7 @@ export class MatchSim {
     this.volley = false;
     this.kick(i, ((x - b.x) / d) * pace, ((y - b.y) / d) * pace, to);
     this.passTo = { x, y };
+    this.intoSpace = true;
     this.passPace = pace;
     this.passLength = d;
     this.passWait = 0;
@@ -631,6 +659,7 @@ export class MatchSim {
     this.volley = false;
     this.kick(i, (first.x - s.x) * 60, (first.y - s.y) * 60, to, (GRAVITY * dur) / 2);
     this.flight = { s, to: { x, y }, bend, t: 0, dur };
+    this.intoSpace = true;
     this.emit({ type: 'pass', from: i, to });
     onPass(this, i, to);
   }
@@ -787,6 +816,7 @@ export class MatchSim {
     const p = this.players[i];
     const area = shotArea(p.team, p.x, p.y);
     if (area === 'own') return false;
+    this.runner = -1;
     // In fever every shot is a fireball.
     if (this.fever.on(p.team)) power = 1;
     const blocked = this.blocker(i, col, power, bend);
@@ -1045,7 +1075,7 @@ export class MatchSim {
   }
 
   private movePlayers(inputs: ReadonlyMap<number, Input>, formationOnly: boolean): void {
-    const speedMult = [0.92, 0.99, 1.06][this.cfg.difficulty] ?? 1;
+    const speedMult = ([0.92, 0.99, 1.06][this.cfg.difficulty] ?? 1) * (this.cfg.pace ?? 1);
     // Phase 1: everyone decides from the same snapshot of the world.
     const want: AiMove[] = new Array(this.players.length);
     for (const i of this.order()) {
@@ -1088,12 +1118,32 @@ export class MatchSim {
         const mag = Math.hypot(inp.mx, inp.my);
         const carry = this.ball.owner === i ? DRIBBLE_MULT : 1;
         const b = this.ball;
-        if (h && h.wasChasing && !this.chasing(h)) {
+        if (h && h.wasChasing && !this.chasing(h) && !(this.runner === i && b.owner < 0)) {
           // Chase over: a sprint now follows the stick, not the chase direction.
           h.wasChasing = false;
           p.sprinting = false;
         }
-        if (h && this.chasing(h)) {
+        if (h && this.runner === i && b.owner < 0) {
+          // The pass is for him: he goes to it by himself. The stick is his again once he has it.
+          const r = this.meetPoint(i);
+          const d = Math.hypot(r.x - p.x, r.y - p.y);
+          const run = this.passRun;
+          h.wasChasing = true;
+          p.sprinting = this.intoSpace && d > 0.3;
+          if (!this.intoSpace && Math.hypot(run.x, run.y) > 1.5) {
+            // To feet, and on the run: it is aimed to meet him if he keeps going.
+            dvx = run.x;
+            dvy = run.y;
+          } else if (d > 0.3) {
+            const v = this.intoSpace ? SPRINT : WALK;
+            dvx = ((r.x - p.x) / d) * v;
+            dvy = ((r.y - p.y) / d) * v;
+            if (this.intoSpace) {
+              p.fx = dvx / v;
+              p.fy = dvy / v;
+            }
+          }
+        } else if (h && this.chasing(h)) {
           // PASS held off the ball: sprint at the ball (or whoever has it, or where it comes down) to win it back.
           const o = b.owner >= 0 ? this.players[b.owner] : null;
           const land = b.flying ? this.receivePoint() : null;
@@ -1110,16 +1160,6 @@ export class MatchSim {
             const pace = SPRINT * (o && d < CHASE_NEAR ? CHASE_BURST : 1);
             dvx = p.fx * pace;
             dvy = p.fy * pace;
-          }
-        } else if (b.passTarget === i && b.owner < 0 && mag < 0.2) {
-          // Receiving with the stick idle: step in to meet the ball.
-          p.sprinting = false;
-          const r = this.receivePoint();
-          const d = Math.hypot(r.x - p.x, r.y - p.y);
-          if (d > 0.3) {
-            const s = b.z > 0.05 || this.passTo ? SPRINT : WALK;
-            dvx = ((r.x - p.x) / d) * s;
-            dvy = ((r.y - p.y) / d) * s;
           }
         } else if (this.reverses(i, inp, mag) && this.cut(i, inp.mx, inp.my)) {
           dvx = p.vx;
@@ -1427,6 +1467,7 @@ export class MatchSim {
       }
       this.passRunKind = null;
       this.passTo = null;
+      this.runner = -1;
       b.owner = best;
       b.passTarget = -1;
       b.lastTouch = best;

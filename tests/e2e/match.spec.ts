@@ -20,16 +20,74 @@ async function openMatchMenu(page: Page) {
   await expect(page.locator('#play-cpu')).toBeVisible({ timeout: 30_000 });
 }
 
-test('home is all about the match: no other modes, and how to play is a tap away', async ({ page }) => {
+test('home: the season, a quick match or Wi-Fi, and how to play is a tap away', async ({ page }) => {
   await page.goto('/?speed=1');
   await expect(page.locator('#play-cpu')).toBeVisible();
-  await expect(page.locator('#play-run, #play-daily')).toHaveCount(0);
+  const logo = page.getByRole('img', { name: 'Super Sevens' });
+  await expect(logo).toBeVisible();
+  await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(page.locator('#season')).toContainText('3 divisions to climb');
   await page.screenshot({ path: 'test-results/home.png' });
   await page.click('#how-to');
   await expect(page.locator('.howto')).toContainText('Penalties');
   await page.screenshot({ path: 'test-results/how-to.png' });
   await page.click('#back');
   await expect(page.locator('#play-cpu')).toBeVisible();
+});
+
+/** Ends the match right now with this score. */
+const endNow = (page: Page, mine: number, theirs: number) =>
+  page.evaluate(
+    ([a, b]) => {
+      const { sim } = (window as unknown as { __match: { session: { sim: { state: string; clock: number; score: number[] } } } }).__match
+        .session;
+      sim.score[0] = a;
+      sim.score[1] = b;
+      sim.state = 'play';
+      sim.clock = 0.02;
+    },
+    [mine, theirs],
+  );
+
+test('a season: name the team, results go into the table and survive a restart, and the top goes up', async ({ page }) => {
+  await page.goto('/?speed=2');
+  await page.click('#season');
+  await page.fill('#team-name', 'Blue Stars');
+  await page.click('#team-ok');
+  await expect(page.locator('.standings .me')).toContainText('Blue Stars');
+  await expect(page.locator('#opponent')).toHaveText('Sandpit');
+
+  // Left half way: nothing is written down, the match is still there to play.
+  await page.click('#play-season');
+  await expect(page.locator('.mboard')).toContainText('BLUE STARS');
+  await expect(page.locator('.mboard')).toContainText('SANDPIT');
+  await page.click('#pause');
+  await page.click('#quit');
+  await expect(page.locator('.next-match')).toContainText('Match 1 of 7');
+
+  for (let round = 1; round <= 7; round++) {
+    await expect(page.locator('.next-match')).toContainText(`Match ${round} of 7`);
+    await page.click('#play-season');
+    await expect(page.locator('.mboard')).toBeVisible();
+    await endNow(page, 4, 0);
+    await expect(page.locator('.end-panel .ft-worth')).toContainText('+3 points');
+    // A match that counts is played once.
+    await expect(page.locator('#rematch')).toHaveCount(0);
+    await page.click('#leave');
+    await expect(page.locator('.standings .me')).toContainText(String(round * 3));
+    if (round === 3) {
+      // The game is closed and opened again.
+      await page.reload();
+      await expect(page.locator('#season')).toContainText('Division 3 · Match 4 of 7');
+      await page.click('#season');
+    }
+  }
+  await expect(page.locator('.season-end h3')).toHaveText('CHAMPIONS!');
+  await page.screenshot({ path: 'test-results/season-end.png' });
+  await page.click('#next-season');
+  await expect(page.locator('.head h2')).toHaveText('DIVISION 2 · SEASON 2');
+  await page.click('#back');
+  await expect(page.locator('.home .cups')).toContainText('Division 3');
 });
 
 /** Ends the match right now with the score level. */

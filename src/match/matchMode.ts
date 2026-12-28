@@ -2,7 +2,7 @@
 
 import { Container } from 'pixi.js';
 import type { Scene, Stage } from '../render/app';
-import { MatchScene, type PassAim } from '../render/matchScene';
+import { MatchScene, type PassAim, type TeamKit } from '../render/matchScene';
 import { ShootoutScreen } from '../shootout/screen';
 import { haptic, sfx } from '../ui/audio';
 import { banner, h, hex, root } from '../ui/dom';
@@ -67,6 +67,7 @@ interface HudEls {
 export class MatchMode implements Scene {
   readonly root = new Container();
   readonly scene: MatchScene;
+  private readonly kits: [TeamKit, TeamKit];
   /** Penalties after a draw, once it comes to that. */
   private pens: ShootoutScreen | null = null;
   private readonly controls: Controls;
@@ -90,7 +91,8 @@ export class MatchMode implements Scene {
     private readonly session: Session,
     private readonly exit: () => void,
   ) {
-    this.scene = new MatchScene(session.myTeam, KITS);
+    this.kits = [...(session.kits ?? KITS)];
+    this.scene = new MatchScene(session.myTeam, this.kits);
     this.root.addChild(this.scene.root);
     this.scene.mySlot = session.mySlot;
     this.scene.names = session.names;
@@ -116,7 +118,7 @@ export class MatchMode implements Scene {
     this.menu = pauseMenu({
       paused: this.session.canPause,
       current: this.lastView?.tactics[me] ?? parseTactics(save.tactics),
-      colors: { mine: KITS[me].color, keeper: KITS[me].keeper, theirs: KITS[1 - me].color },
+      colors: { mine: this.kits[me].color, keeper: this.kits[me].keeper, theirs: this.kits[1 - me].color },
       onPick: (t) => {
         sfx.click();
         haptic(10);
@@ -197,7 +199,7 @@ export class MatchMode implements Scene {
       this.pens = new ShootoutScreen(this.stage, {
         myTeam: this.session.myTeam,
         mySlot: this.session.mySlot,
-        kits: KITS,
+        kits: this.kits,
         nameOf: (t) => this.nameOf(t),
       });
       this.root.addChild(this.pens.scene.root);
@@ -285,6 +287,7 @@ export class MatchMode implements Scene {
   }
 
   private nameOf(t: Team): string {
+    if (this.session.teams) return this.session.teams[t].toUpperCase();
     return t === this.session.myTeam ? 'YOU' : this.session.names.size > 1 ? 'AWAY' : 'CPU';
   }
 
@@ -361,10 +364,10 @@ export class MatchMode implements Scene {
         if (ours) sfx.goal();
         else sfx.miss();
         this.scene.burst(v.ball.x, v.ball.y, ours ? 0xc6ff00 : 0xff4d6d, 60);
-        this.scene.confetti(KITS[e.team].color);
+        this.scene.confetti(this.kits[e.team].color);
         this.scene.scorer = v.players[e.by]?.team === e.team ? e.by : -1;
         this.scene.netRipple(e.team, v.ball.x);
-        this.scene.shockwave(v.ball.x, v.ball.y, KITS[e.team].color);
+        this.scene.shockwave(v.ball.x, v.ball.y, this.kits[e.team].color);
         this.scene.flashes(1.8);
         this.scene.shake(12);
         haptic(ours ? 40 : 15);
@@ -392,7 +395,7 @@ export class MatchMode implements Scene {
     const side = (t: Team, align: string) =>
       h(
         'div',
-        { class: `mside ${align}`, style: `--team:${hex(KITS[t].color)}` },
+        { class: `mside ${align}`, style: `--team:${hex(this.kits[t].color)}` },
         h('span', { class: 'mbadge' }),
         h('span', { class: 'mname' }, this.nameOf(t)),
         t === me ? null : theirs,
@@ -425,7 +428,7 @@ export class MatchMode implements Scene {
           side((1 - me) as Team, 'r'),
         ),
         // Who is on top: slides towards the side that is.
-        h('div', { class: 'mflow', style: `--us:${hex(KITS[me].color)};--them:${hex(KITS[1 - me].color)}` }, els.flow),
+        h('div', { class: 'mflow', style: `--us:${hex(this.kits[me].color)};--them:${hex(this.kits[1 - me].color)}` }, els.flow),
       ),
       els.clock,
       els.note,
@@ -475,6 +478,8 @@ export class MatchMode implements Scene {
     const theirs = v.score[1 - me];
     const s = v.shootout;
     const won = s ? s.winner === me : mine > theirs;
+    // In a season this is where the result goes into the table.
+    const worth = this.session.finish?.(mine, theirs, s ? won : null);
     const goals = (t: number) => s!.kicks.filter((k) => k.team === t && k.scored).length;
     const title = won ? 'YOU WIN!' : 'YOU LOSE';
     if (won) sfx.fanfare();
@@ -486,11 +491,12 @@ export class MatchMode implements Scene {
       h('div', { class: 'ft-score' }, `${mine} – ${theirs}`),
       s ? h('div', { class: 'ft-pens' }, `${goals(me)} – ${goals(1 - me)} on penalties`) : null,
       h('p', {}, title),
+      worth ? h('div', { class: 'ft-worth' }, worth) : null,
       this.statTable(),
       h(
         'div',
         { class: 'row' },
-        h('button', { class: 'btn ghost', onclick: () => this.quit() }, 'Menu'),
+        h('button', { class: worth ? 'btn' : 'btn ghost', id: 'leave', onclick: () => this.quit() }, worth ? 'Continue' : 'Menu'),
         this.session.canRestart
           ? h(
               'button',
@@ -519,7 +525,7 @@ export class MatchMode implements Scene {
         'div',
         {
           class: 'ft-stat',
-          style: `--us:${hex(KITS[me].color)};--them:${hex(KITS[1 - me].color)};--k:${((100 * a) / (a + b || 1)).toFixed(0)}%`,
+          style: `--us:${hex(this.kits[me].color)};--them:${hex(this.kits[1 - me].color)};--k:${((100 * a) / (a + b || 1)).toFixed(0)}%`,
         },
         h('b', {}, `${a}${unit}`),
         h('span', {}, name),

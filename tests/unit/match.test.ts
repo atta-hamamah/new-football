@@ -374,6 +374,65 @@ describe('human control', () => {
     expect(end).toBeLessThan(struck * 0.6);
   });
 
+  // Straight on, back, across, and not at all: the stick in the wrong place must never cost him the ball.
+  const STICKS = [
+    [0, 0],
+    [0, 1],
+    [0, -1],
+    [1, 0],
+    [-1, 0],
+    [0.5, -0.5],
+  ];
+  it.each([
+    ['PASS', {}, { pass: true, mx: 0.7, my: 0.5 }],
+    ['THROUGH', { through: true }, { mx: 0.7, my: 0.5 }],
+    ['LONG', { long: true }, { mx: 0.7, my: 0.5 }],
+    ['LONG, dragged', { long: true }, { sx: 0.6, sy: 0.8, bend: 0.06 }],
+  ])('%s: the receiver goes to it until he has it, whatever the stick says', (_, press, release) => {
+    const caught = STICKS.map(([mx, my]) => {
+      const { sim, step } = onTheBall();
+      step(press);
+      step(release);
+      const to = sim.ball.passTarget;
+      expect(sim.runner).toBe(to);
+      let mine = 0;
+      for (let k = 0; k < 240 && sim.ball.owner < 0; k++) {
+        step({ mx, my });
+        if (sim.humans.get(0)!.controlled === to && sim.ball.owner < 0) mine++;
+      }
+      expect(sim.ball.owner).toBe(to);
+      expect(sim.runner).toBe(-1);
+      // He was mine to steer for a while before he got there.
+      expect(mine).toBeGreaterThan(3);
+      return sim.ball;
+    });
+    // The same catch every time.
+    for (const b of caught) expect(Math.hypot(b.x - caught[0].x, b.y - caught[0].y)).toBeLessThan(1.5);
+  });
+
+  it('once he has it the stick is his again', () => {
+    const { sim, step } = onTheBall();
+    step({ through: true });
+    step({ mx: 0.7, my: 0.5 });
+    for (let k = 0; k < 240 && sim.ball.owner < 0; k++) step({ mx: 1 });
+    const me = sim.players[sim.ball.owner];
+    for (let k = 0; k < 40; k++) step({ mx: -1 });
+    expect(me.vx).toBeLessThan(-5);
+  });
+
+  it('PASS to a man on the run: he keeps running and the ball meets him', () => {
+    const { sim, step } = onTheBall();
+    const q = sim.players[4];
+    Object.assign(q, { vx: 0, vy: 9 });
+    step({ pass: true, mx: 0.7, my: 0.5 });
+    expect(sim.ball.passTarget).toBe(4);
+    const was = q.y;
+    for (let k = 0; k < 120 && sim.ball.owner < 0; k++) step({ my: -1 });
+    expect(sim.ball.owner).toBe(4);
+    expect(q.y).toBeGreaterThan(was + 1.5);
+    expect(q.vy).toBeGreaterThan(4);
+  });
+
   it('a through ball nobody reaches lies there for anyone', () => {
     const { sim, step } = onTheBall();
     step({ through: true });

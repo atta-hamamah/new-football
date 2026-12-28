@@ -1,11 +1,13 @@
 // Entry point for the match lab (see matchlab.ts). Matches are shared out over worker processes.
 //   npm run lab [-- n]              n matches each: computer v computer, scripted human v each difficulty
+//   npm run lab -- clubs [n]        scripted human v every club of the season, n matches each
 //   npm run lab -- tactics [n]      every attack plan against every defence plan, n matches a pair
 
 import { fork } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { ATTACK_IDS, DEFENCE_IDS, type TeamTactics } from '../src/match/tactics';
+import { CLUBS } from '../src/season/clubs';
 import { line, mean, play, type Report } from './matchlab';
 
 interface Job {
@@ -14,6 +16,8 @@ interface Job {
   two?: boolean;
   difficulty?: number;
   plans?: Partial<TeamTactics>[];
+  pace?: number;
+  plays?: TeamTactics;
 }
 
 if (process.send) {
@@ -69,7 +73,29 @@ async function tactics(n: number): Promise<void> {
   console.log(`${n} matches a pair, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 }
 
+/** How hard each club is: goals, and how often the scripted human wins. */
+async function clubs(n: number): Promise<void> {
+  const t0 = Date.now();
+  const all = ([3, 2, 1] as const).flatMap((d) => CLUBS[d].map((c) => ({ d, c })));
+  const rs = await runAll(
+    all.flatMap(({ c }) =>
+      Array.from({ length: n }, (_, k) => ({ seed: 300 + k, human: true, difficulty: c.difficulty, pace: c.pace, plays: c.tactics })),
+    ),
+  );
+  all.forEach(({ d, c }, i) => {
+    const mine = rs.slice(i * n, (i + 1) * n);
+    const sum = (f: (r: Report) => number) => mine.reduce((s, r) => s + f(r), 0) / n;
+    // Level at full time: penalties, a coin toss here.
+    const won = sum((r) => (r.goals[0] > r.goals[1] ? 1 : r.goals[0] === r.goals[1] ? 0.5 : 0));
+    console.log(
+      `Div ${d}  ${c.name.padEnd(12)} ${sum((r) => r.goals[0]).toFixed(1)}-${sum((r) => r.goals[1]).toFixed(1)}  won ${(won * 100).toFixed(0)}%`,
+    );
+  });
+  console.log(`${n} matches each, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+}
+
 async function main(): Promise<void> {
+  if (process.argv.includes('clubs')) return clubs(Number(process.argv.find((a) => /^\d+$/.test(a))) || 24);
   if (process.argv.includes('tactics')) return tactics(Number(process.argv.find((a) => /^\d+$/.test(a))) || 48);
   const t0 = Date.now();
   const n = Number(process.argv.find((a) => /^\d+$/.test(a))) || 40;

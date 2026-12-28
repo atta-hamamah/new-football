@@ -1,6 +1,7 @@
-// The home screen: play the computer, or friends on the same Wi-Fi.
+// The home screen: the season, a quick match against the computer, or friends on the same Wi-Fi.
 
 import type { Stage } from '../render/app';
+import { openSeason, seasonLine, trophies } from '../season/screen';
 import { sfx } from '../ui/audio';
 import { h, showScreen } from '../ui/dom';
 import { goFullscreen } from '../ui/fullscreen';
@@ -78,8 +79,9 @@ export function showHome(stage: Stage): void {
         h(
           'div',
           {},
-          h('div', { class: 'logo' }, h('div', { class: 'logo-ball' }, '⚽'), h('h1', {}, 'SPOT', h('br'), 'KICK')),
+          h('h1', { class: 'logo' }, h('img', { src: './logo.png', alt: 'Super Sevens' })),
           h('p', { class: 'tagline' }, '7 v 7. Your team, your tactics.'),
+          h('div', { class: 'cups' }, trophies()),
         ),
         h(
           'div',
@@ -87,25 +89,35 @@ export function showHome(stage: Stage): void {
           h(
             'div',
             { class: 'col' },
-            h('div', { class: 'chips' }, ...chips),
             tacticsButton(),
             h(
               'button',
+              { class: 'btn big season-btn', id: 'season', onclick: go(() => openSeason(stage, playSession, home)) },
+              'Season',
+              h('small', {}, seasonLine()),
+            ),
+            h('div', { class: 'or' }, 'or a quick match'),
+            h('div', { class: 'chips' }, ...chips),
+            h(
+              'button',
               {
-                class: 'btn big',
+                class: 'btn alt',
                 id: 'play-cpu',
                 onclick: go(() => playSession(stage, new LocalSession(difficulty, 180, parseTactics(save.tactics)), home)),
               },
               'Play the computer',
             ),
-            h('div', { class: 'or' }, 'or a friend on the same Wi-Fi'),
             h(
               'div',
               { class: 'row' },
               h(
                 'button',
-                { class: 'btn alt', id: 'host-wifi', onclick: go(() => void import('../net/lobby').then((m) => m.hostLobby(stage, home))) },
-                'Host a game',
+                {
+                  class: 'btn ghost',
+                  id: 'host-wifi',
+                  onclick: go(() => void import('../net/lobby').then((m) => m.hostLobby(stage, home))),
+                },
+                'Host on Wi-Fi',
               ),
               h(
                 'button',
@@ -114,7 +126,7 @@ export function showHome(stage: Stage): void {
                   id: 'join-wifi',
                   onclick: go(() => void import('../net/lobby').then((m) => m.joinLobby(stage, home))),
                 },
-                'Join a game',
+                'Join on Wi-Fi',
               ),
             ),
           ),
@@ -125,6 +137,10 @@ export function showHome(stage: Stage): void {
 }
 
 const HOW_TO: [string, string][] = [
+  [
+    'Season',
+    'Eight teams, seven matches. A win is 3 points, a win on penalties 2, a defeat on penalties 1. The top two go up a division, the last two go down. Win Division 1 for the big one.',
+  ],
   [
     'Attack',
     'Left thumb runs, past the edge sprints. PASS goes to the teammate shown, THROUGH into space for a runner, LONG over the top. SHOOT: hold for power, aim with the stick. Flick back against your run to cut past a man.',

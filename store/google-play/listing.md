@@ -2,15 +2,18 @@
 
 ## App name (30 characters at most)
 
-Spot Kick: 7v7 Football
+Super Sevens: 7v7 Football
 
 ## Short description (80 characters at most)
 
-Fast 7v7 football: set your tactics, play the computer or friends on Wi-Fi.
+Fast 7v7 football: climb three divisions, or play friends on the same Wi-Fi.
 
 ## Full description (4000 characters at most)
 
 Fast 7v7 arcade football, seen from above. Set your tactics, play your triangles, hold for power and let fly. Take on the computer or play friends on the same Wi-Fi.
+
+🏆 PLAY A SEASON
+Name your team and start at the bottom. Seven matches, three divisions and 21 clubs, each with its own colours and tactics. Finish in the top two to go up, and win Division 1 to be champions.
 
 ⚽ EVERY SHOT IS A DUEL
 Hold SHOOT to power up and pick your corner with the stick. The harder you hit it, the less time the keeper has. Full power is a fireball. When they shoot at you, you are the keeper: read it, push the stick and dive.
@@ -23,7 +26,7 @@ Pick a general style, an attack plan and a defence plan, and mix them your way:
 A live board shows what your team will actually do, and you can change plans in the middle of a match.
 
 🎮 EASY TO PICK UP
-A thumbstick and four buttons: PASS, SHOOT, LONG and THROUGH. Slip a runner in behind, switch the play over the top, or flick the stick back to cut the ball away from a defender.
+A thumbstick and four buttons: PASS, SHOOT, LONG and THROUGH. Slip a runner in behind, switch the play over the top, bend a shot round a defender, or flick the stick back to cut the ball away from a defender. Without the ball, chase it down or go in with a sliding tackle.
 
 🔥 FEVER
 Play well to fill the flame: passes, tackles, interceptions and saves all count. Light it and for six seconds your whole team is faster and every shot is a fireball.

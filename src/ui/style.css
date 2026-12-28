@@ -176,40 +176,32 @@ button {
 }
 
 .logo {
-  margin-top: 4vh;
-  text-align: center;
+  margin: 2vh 0 0;
 }
 
-.logo-ball {
-  font-size: 64px;
-  filter: drop-shadow(0 0 24px rgba(255, 255, 255, 0.4));
-  animation: bob 2.4s ease-in-out infinite;
+.logo img {
+  display: block;
+  width: auto;
+  height: min(26vh, 240px);
+  margin: 0 auto;
+  animation: bob 3.2s ease-in-out infinite;
 }
 
 @keyframes bob {
   50% {
-    transform: translateY(-8px) rotate(20deg);
+    transform: translateY(-6px);
   }
-}
-
-.logo h1 {
-  margin: 6px 0 0;
-  font-size: 58px;
-  line-height: 0.92;
-  font-weight: 900;
-  font-style: italic;
-  letter-spacing: 0.02em;
-  background: linear-gradient(180deg, #ffffff, #b9ffe9);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 4px 24px rgba(6, 214, 160, 0.45));
 }
 
 .tagline {
   color: var(--muted);
   margin: 14px 0 28px;
   text-align: center;
+}
+
+.home .row .btn {
+  padding-inline: 8px;
+  white-space: nowrap;
 }
 
 /* ---- screen heads ---- */
@@ -1494,6 +1486,218 @@ button {
   }
 }
 
+/* ---- season ---- */
+
+.name-team .tagline {
+  margin: 0 0 16px;
+}
+
+.season-end .end-icon {
+  font-size: 58px;
+  line-height: 1.1;
+}
+
+.season-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.season-btn small {
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.72;
+}
+
+.cups {
+  min-width: 44px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--gold);
+  text-align: center;
+}
+
+.season {
+  background: linear-gradient(180deg, rgba(5, 9, 20, 0.72), rgba(5, 9, 20, 0.9));
+}
+
+.season .split > :last-child > .col {
+  width: min(380px, 100%);
+  gap: 10px;
+}
+
+.standings {
+  width: min(430px, 100%);
+  padding: 6px;
+  border-radius: 16px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.st-row {
+  display: grid;
+  grid-template-columns: 24px 1fr repeat(3, 26px) 38px 38px;
+  align-items: center;
+  height: 31px;
+  padding: 0 8px 0 5px;
+  border-radius: 9px;
+  border-left: 3px solid transparent;
+  text-align: center;
+}
+
+.st-row b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.st-row > :last-child {
+  font-weight: 900;
+}
+
+.st-row.st-head {
+  height: 20px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.st-row.up {
+  border-left-color: var(--green);
+}
+
+.st-row.down {
+  border-left-color: var(--red);
+}
+
+.st-row.me {
+  background: rgba(58, 134, 255, 0.3);
+}
+
+.club {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 5px;
+  background: var(--team);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.next-match {
+  display: grid;
+  gap: 3px;
+  padding: 11px 16px 12px;
+  border-radius: 16px;
+}
+
+.next-match small,
+.last-round small {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.next-match .vs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 24px;
+}
+
+.next-match .vs .club {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+}
+
+.next-match .vs b {
+  flex: 1;
+  font-weight: 900;
+  font-style: italic;
+}
+
+.next-match em {
+  font-size: 14px;
+  font-style: normal;
+  letter-spacing: 0.1em;
+  color: var(--gold);
+}
+
+.next-match > span {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.last-round {
+  display: grid;
+  gap: 2px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.last-round div {
+  display: grid;
+  grid-template-columns: 1fr 44px 1fr;
+  text-align: center;
+}
+
+.last-round span:first-child {
+  text-align: right;
+}
+
+.last-round span:last-child {
+  text-align: left;
+}
+
+/* Won it on penalties. */
+.last-round .pens::after {
+  content: ' (p)';
+}
+
+.last-round .me {
+  color: var(--text);
+  font-weight: 800;
+}
+
+.season-end {
+  text-align: center;
+}
+
+.season-end h3 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 900;
+  font-style: italic;
+  color: var(--green);
+}
+
+.season-end.champion h3 {
+  color: var(--gold);
+}
+
+.season-end.stay h3 {
+  color: var(--text);
+}
+
+.season-end.down h3 {
+  color: var(--red);
+}
+
+.season-end p {
+  margin: 0 0 6px;
+  color: var(--muted);
+}
+
+.ft-worth {
+  margin: -10px 0 14px;
+  font-weight: 800;
+  color: var(--gold);
+}
+
 /* ---- landscape layouts ---- */
 
 .split {
@@ -1542,12 +1746,8 @@ button {
     margin-top: 0;
   }
 
-  .logo-ball {
-    font-size: 44px;
-  }
-
-  .logo h1 {
-    font-size: 52px;
+  .logo img {
+    height: min(60vh, 360px);
   }
 
   .tagline {
@@ -1570,8 +1770,21 @@ button {
 
   .lobby,
   .how-to,
+  .season,
   .home {
     padding-top: 60px;
+  }
+
+  .home .split > :last-child > .col {
+    gap: 9px;
+  }
+
+  .home .btn {
+    padding: 11px;
+  }
+
+  .home .btn.big {
+    padding: 8px;
   }
 
   .howto {
