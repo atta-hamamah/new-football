@@ -9,7 +9,7 @@ import { Fever, FEVER_SPEED } from './fever';
 import { pastLine, runLine } from './line';
 import { lobTime, passTargetFor, throughBallFor } from './passing';
 import { alongBend, MAX_BEND, postOf, postX, swipeIn } from './swipe';
-import { ATTACK_IDS, DEFAULT_TACTICS, DEFENCE_IDS, type TeamTactics } from './tactics';
+import { ATTACK_IDS, ATTACKS, DEFAULT_TACTICS, DEFENCE_IDS, EXTRA_IDS, type TeamTactics } from './tactics';
 import {
   attackGoalY,
   type Ball,
@@ -53,6 +53,9 @@ export const DRIBBLE_JOG = 8.5;
 const SPRINT_TURN = 4.9;
 const SPRINT_TURN_BALL = 3.3;
 const PICKUP = 1.15;
+/** The target man: how much further he reaches for a ball meant for him (m), and how much longer he can't be tackled after taking it (s). */
+const CHEST = 0.55;
+const HOLD_UP = 0.7;
 /** ...and for the other team to cut out a pass at full speed: it has to be hit almost at them, not just near them. */
 const CUT_OUT = 0.85;
 /** Touching the ball carrier takes the ball: as soon as the drawn discs meet, so what you see is what counts. */
@@ -301,6 +304,8 @@ export class MatchSim {
         style: n % 2 ? 'direct' : 'balanced',
         attack: ATTACK_IDS[1 + (Math.floor(n / 2) % (ATTACK_IDS.length - 1))],
         defence: cfg.difficulty === 0 ? 'standard' : DEFENCE_IDS[Math.floor(n / 6) % DEFENCE_IDS.length],
+        // The best have something extra up their sleeve.
+        extras: cfg.difficulty === 2 ? [EXTRA_IDS[Math.floor(n / 3) % EXTRA_IDS.length]] : [],
       };
     };
     this.baseTactics = [pick(0), pick(1)];
@@ -825,6 +830,9 @@ export class MatchSim {
       return true;
     }
     const zone: Zone = { col, row: high ? 1 : 0 };
+    // A keeper caught far off his line has less time to get to it.
+    const kp = this.players[this.keeperOf((1 - p.team) as Team)];
+    const caught = Math.min(0.4, Math.max(0, HALF_L - Math.abs(kp.y) - 6) * 0.05);
     const tx = postX(col) + (this.rng.next() - 0.5) * 0.4;
     const ty = attackGoalY(p.team);
     const defending = (1 - p.team) as Team;
@@ -846,7 +854,8 @@ export class MatchSim {
       tick: 0,
       power,
       ticks,
-      window: Math.min(ticks, Math.max(11, Math.round(ticks * 0.9))),
+      window: Math.min(ticks, Math.max(11, Math.round(ticks * 0.9 * (1 - caught)))),
+      caught,
       dive: undefined,
       keeperHuman: this.teamHasHuman(defending),
       outcome: null,
@@ -1446,7 +1455,8 @@ export class MatchSim {
       const reach =
         p.role === 0
           ? PICKUP + 0.4
-          : (passTeam >= 0 && this.teamOf(i) !== passTeam ? CUT_OUT : PICKUP) + (this.slideT[i] > 0 ? SLIDE_LEG : 0);
+          : (passTeam >= 0 && this.teamOf(i) !== passTeam ? CUT_OUT : PICKUP + (this.holdsUp(i) ? CHEST : 0)) +
+            (this.slideT[i] > 0 ? SLIDE_LEG : 0);
       if (d < reach && d < bestD + (reach > PICKUP ? reach - PICKUP : 0)) {
         bestD = d;
         best = i;
@@ -1468,10 +1478,11 @@ export class MatchSim {
       this.passRunKind = null;
       this.passTo = null;
       this.runner = -1;
+      const holds = this.holdsUp(best);
       b.owner = best;
       b.passTarget = -1;
       b.lastTouch = best;
-      this.players[best].protect = STEAL_GUARD;
+      this.players[best].protect = STEAL_GUARD + (holds ? HOLD_UP : 0);
       // Whoever has the ball can always run with it.
       this.players[best].stun = 0;
       this.slideT[best] = this.down[best] = 0;
@@ -1481,6 +1492,12 @@ export class MatchSim {
       this.stickBall();
       this.assignControl(true);
     }
+  }
+
+  /** The target man, back to goal, with a ball for him: he is hard to beat to it, and hard to take it off. */
+  private holdsUp(i: number): boolean {
+    const p = this.players[i];
+    return p.role === 5 && this.ball.passTarget === i && ATTACKS[this.tactics[p.team].attack].target;
   }
 
   private inDuel(): boolean {
@@ -1522,7 +1539,8 @@ export class MatchSim {
   /** Whether a pressing team is winning the ball straight back after losing it. */
   private wonBack(team: Team): boolean {
     const plan = this.plans[team];
-    return this.tactics[team].defence === 'press' && plan.won && (this.tick - plan.turn) * DT < 4;
+    const t = this.tactics[team];
+    return (t.defence === 'press' || t.extras.includes('swarm')) && plan.won && (this.tick - plan.turn) * DT < 4;
   }
 
   private tackles(): void {
@@ -1679,7 +1697,7 @@ export class MatchSim {
   private aiDive(d: Duel): Zone {
     const base = d.area === 'long' ? 0.66 : d.area === 'danger' ? 0.5 : 0.3;
     // Harder shots are harder to read, and so are bent ones.
-    const pCol = base + (this.cfg.difficulty - 1) * 0.1 - (d.power - 0.6) * 0.3 - (Math.abs(d.bend) / MAX_BEND) * 0.1;
+    const pCol = base + (this.cfg.difficulty - 1) * 0.1 - (d.power - 0.6) * 0.3 - (Math.abs(d.bend) / MAX_BEND) * 0.1 - d.caught * 0.6;
     const col = this.rng.chance(pCol)
       ? d.zone.col
       : (([-1, 0, 1] as const).filter((c) => c !== d.zone.col)[this.rng.int(0, 1)] as -1 | 0 | 1);

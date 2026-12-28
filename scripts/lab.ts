@@ -2,11 +2,12 @@
 //   npm run lab [-- n]              n matches each: computer v computer, scripted human v each difficulty
 //   npm run lab -- clubs [n]        scripted human v every club of the season, n matches each
 //   npm run lab -- tactics [n]      every attack plan against every defence plan, n matches a pair
+//   npm run lab -- extras [n]       what each extra is worth: a team with it against the same team without, n matches each
 
 import { fork } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { ATTACK_IDS, DEFENCE_IDS, type TeamTactics } from '../src/match/tactics';
+import { ATTACK_IDS, DEFENCE_IDS, type Extra, EXTRA_IDS, type TeamTactics } from '../src/match/tactics';
 import { CLUBS } from '../src/season/clubs';
 import { line, mean, play, type Report } from './matchlab';
 
@@ -73,6 +74,34 @@ async function tactics(n: number): Promise<void> {
   console.log(`${n} matches a pair, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 }
 
+/** Each extra, and some sets of them, against the same team without: computer teams, and with the scripted human on the side that has it. */
+async function extras(n: number): Promise<void> {
+  const t0 = Date.now();
+  const only = EXTRA_IDS.filter((e) => process.argv.includes(e));
+  const sets: Extra[][] = only.length
+    ? [[], ...only.map((e) => [e])]
+    : [[], ...EXTRA_IDS.map((e) => [e]), ['line', 'sweeper'], ['break', 'backs', 'swap'], [...EXTRA_IDS]];
+  const jobs = sets.flatMap((x) => [
+    ...Array.from({ length: n }, (_, k): Job => ({ seed: 900 + k, plans: k % 2 ? [{}, { extras: x }] : [{ extras: x }, {}] })),
+    ...Array.from({ length: n }, (_, k): Job => ({ seed: 900 + k, human: true, plans: [{ extras: x }] })),
+  ]);
+  const rs = await runAll(jobs);
+  sets.forEach((x, i) => {
+    const cpu = rs.slice(2 * i * n, (2 * i + 1) * n).map((r, k) => [r.goals[k % 2], r.goals[1 - (k % 2)]]);
+    const you = rs.slice((2 * i + 1) * n, (2 * i + 2) * n).map((r) => r.goals);
+    const tell = (g: number[][]) => {
+      const f = g.reduce((s, [a]) => s + a, 0) / n;
+      const c = g.reduce((s, [, b]) => s + b, 0) / n;
+      const se = Math.sqrt(g.reduce((s, [a, b]) => s + (a - b - (f - c)) ** 2, 0) / n / n);
+      return `${f - c >= 0 ? '+' : ''}${(f - c).toFixed(2)} (${f.toFixed(1)}-${c.toFixed(1)}, give or take ${se.toFixed(2)})`;
+    };
+    console.log(
+      `${(x.length === EXTRA_IDS.length ? 'all six' : x.join('+') || 'none').padEnd(20)} computers ${tell(cpu).padEnd(38)} with you ${tell(you)}`,
+    );
+  });
+  console.log(`${n} matches each, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+}
+
 /** How hard each club is: goals, and how often the scripted human wins. */
 async function clubs(n: number): Promise<void> {
   const t0 = Date.now();
@@ -96,6 +125,7 @@ async function clubs(n: number): Promise<void> {
 
 async function main(): Promise<void> {
   if (process.argv.includes('clubs')) return clubs(Number(process.argv.find((a) => /^\d+$/.test(a))) || 24);
+  if (process.argv.includes('extras')) return extras(Number(process.argv.find((a) => /^\d+$/.test(a))) || 100);
   if (process.argv.includes('tactics')) return tactics(Number(process.argv.find((a) => /^\d+$/.test(a))) || 48);
   const t0 = Date.now();
   const n = Number(process.argv.find((a) => /^\d+$/.test(a))) || 40;

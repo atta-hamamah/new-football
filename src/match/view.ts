@@ -4,7 +4,7 @@
 import type { Outcome } from '../shootout/resolve';
 import { OUTCOMES as KICK_OUTCOMES, PHASES, type ShootoutView } from '../shootout/shootout';
 import type { MatchSim } from './sim';
-import { ATTACK_IDS, DEFAULT_TACTICS, DEFENCE_IDS, TACTIC_IDS, type TeamTactics } from './tactics';
+import { ATTACK_IDS, DEFAULT_TACTICS, DEFENCE_IDS, EXTRA_IDS, TACTIC_IDS, type TeamTactics } from './tactics';
 import { CALL_KINDS, type MatchEvent, type MatchState, type ShotArea, type Team } from './types';
 
 export interface PlayerView {
@@ -186,16 +186,18 @@ function decodeEvent(t: number, a: number, b: number, v: ViewState): MatchEvent 
   }
 }
 
-/** A team's three tactic layers in one small number, one decimal digit each. */
+/** A team's tactics in one small number: a decimal digit for each of the three layers, and a bit for each extra above them. */
 function packTactics(t: TeamTactics): number {
-  return TACTIC_IDS.indexOf(t.style) * 100 + ATTACK_IDS.indexOf(t.attack) * 10 + DEFENCE_IDS.indexOf(t.defence);
+  const extras = EXTRA_IDS.reduce((n, e, k) => n + (t.extras.includes(e) ? 1 << k : 0), 0);
+  return extras * 1000 + TACTIC_IDS.indexOf(t.style) * 100 + ATTACK_IDS.indexOf(t.attack) * 10 + DEFENCE_IDS.indexOf(t.defence);
 }
 
 function unpackTactics(n: number): TeamTactics {
   return {
-    style: TACTIC_IDS[Math.floor(n / 100)] ?? DEFAULT_TACTICS.style,
+    style: TACTIC_IDS[Math.floor(n / 100) % 10] ?? DEFAULT_TACTICS.style,
     attack: ATTACK_IDS[Math.floor(n / 10) % 10] ?? DEFAULT_TACTICS.attack,
     defence: DEFENCE_IDS[n % 10] ?? DEFAULT_TACTICS.defence,
+    extras: EXTRA_IDS.filter((_, k) => Math.floor(n / 1000) & (1 << k)),
   };
 }
 
@@ -366,15 +368,42 @@ export function decodeSnapshot(f: Float32Array): { view: ViewState; events: Matc
   return { view, events };
 }
 
-/** Linear blend between two snapshots (positions only; everything else from the newer one). */
+/** Two snapshots that show one movement, not a jump to somewhere else (kick-offs)? */
+const flows = (a: ViewState, b: ViewState) =>
+  a.players.length === b.players.length && Math.hypot(a.ball.x - b.ball.x, a.ball.y - b.ball.y) <= 8;
+
+/** The moment `k` (0..1) of the way from one snapshot to the next: everything that moves is in between, the rest is from the newer one. */
 export function interpolate(a: ViewState, b: ViewState, k: number): ViewState {
+  if (!flows(a, b)) return b;
   const lerp = (x: number, y: number) => x + (y - x) * k;
-  // Don't smear teleports (kickoff resets).
-  const jump = Math.hypot(a.ball.x - b.ball.x, a.ball.y - b.ball.y) > 8;
-  if (jump || a.players.length !== b.players.length) return b;
+  const [da, db, sa, sb] = [a.duel, b.duel, a.shootout, b.shootout];
   return {
     ...b,
+    clock: lerp(a.clock, b.clock),
     ball: { ...b.ball, x: lerp(a.ball.x, b.ball.x), y: lerp(a.ball.y, b.ball.y), z: lerp(a.ball.z, b.ball.z) },
-    players: b.players.map((p, i) => ({ ...p, x: lerp(a.players[i].x, p.x), y: lerp(a.players[i].y, p.y) })),
+    players: b.players.map((p, i) => {
+      const o = a.players[i];
+      const [fx, fy] = [lerp(o.fx, p.fx), lerp(o.fy, p.fy)];
+      const l = Math.hypot(fx, fy);
+      // Somebody turning right round has no in-between.
+      const face = l > 0.2 ? { fx: fx / l, fy: fy / l } : {};
+      const charge = o.charge >= 0 && p.charge > o.charge ? lerp(o.charge, p.charge) : p.charge;
+      return { ...p, ...face, charge, x: lerp(o.x, p.x), y: lerp(o.y, p.y) };
+    }),
+    // Shots and penalties are drawn from how far along they are.
+    duel: da && db && db.tick >= da.tick ? { ...db, tick: lerp(da.tick, db.tick) } : db,
+    shootout: sa && sb && sa.kick === sb.kick && sa.phase === sb.phase ? { ...sb, t: lerp(sa.t, sb.t) } : sb,
+  };
+}
+
+/** The next snapshot is late: everybody and the ball run on the way they were going, `k` > 1 as in interpolate. */
+export function ahead(a: ViewState, b: ViewState, k: number): ViewState {
+  if (!flows(a, b) || a.state !== b.state || (b.state !== 'play' && b.state !== 'duel')) return b;
+  const on = (x: number, y: number) => x + (y - x) * k;
+  return {
+    ...b,
+    ball: { ...b.ball, x: on(a.ball.x, b.ball.x), y: on(a.ball.y, b.ball.y), z: Math.max(0, on(a.ball.z, b.ball.z)) },
+    players: b.players.map((p, i) => ({ ...p, x: on(a.players[i].x, p.x), y: on(a.players[i].y, p.y) })),
+    duel: a.duel && b.duel && b.duel.tick >= a.duel.tick ? { ...b.duel, tick: on(a.duel.tick, b.duel.tick) } : b.duel,
   };
 }

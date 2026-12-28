@@ -66,8 +66,8 @@ describe('tactics over Wi-Fi', () => {
     const games = await new Promise<{ id: string; name: string; address: string }[]>((res) => {
       void net.client().discover((g) => res(g));
     });
-    const mine = { style: 'direct', attack: 'onetwo', defence: 'press' } as const;
-    const theirs = { style: 'possession', attack: 'wings', defence: 'block' } as const;
+    const mine = { style: 'direct', attack: 'onetwo', defence: 'press', extras: [] } as const;
+    const theirs = { style: 'possession', attack: 'wings', defence: 'block', extras: [] } as const;
     host.setTactics(mine);
     await guest.join(games[0]);
     guest.setTactics(theirs);
@@ -79,7 +79,7 @@ describe('tactics over Wi-Fi', () => {
     host.start(60);
     expect(host.sim!.tactics).toEqual([theirs, mine]);
 
-    const next = { style: 'balanced', attack: 'fluid', defence: 'man' } as const;
+    const next = { style: 'balanced', attack: 'fluid', defence: 'man', extras: [] } as const;
     guest.setTactics(next);
     await flush();
     await flush();
@@ -93,6 +93,104 @@ describe('tactics over Wi-Fi', () => {
 
     host.restart();
     expect(host.sim!.tactics).toEqual([next, mine]);
+    host.close();
+  });
+});
+
+describe('pausing over Wi-Fi', () => {
+  const setUp = async () => {
+    const net = loopbackBackend();
+    const host = new LanHost(net.host(), 'Atta');
+    await host.open();
+    const games = await new Promise<{ id: string; name: string; address: string }[]>((res) => {
+      void net.client().discover((g) => res(g));
+    });
+    let now = 0;
+    const guests = ['Sam', 'Lea'].map((name) => new LanClient(net.client(), name, () => now));
+    for (const g of guests) {
+      await g.join(games[0]);
+      await flush();
+      await flush();
+    }
+    host.start(60);
+    await flush();
+    /** Frames of a match in which everybody pushes forward. Returns how far the drawn match moved in the last of them on Sam's phone. */
+    const play = async (frames: number) => {
+      let moved = 0;
+      let was = guests[0].update(0, NO_INPUT).view;
+      for (let f = 0; f < frames; f++) {
+        now += 1 / 60;
+        host.update(1 / 60, { ...NO_INPUT, my: 0.9, pass: f % 60 < 3 });
+        await flush();
+        const { view } = guests[0].update(1 / 60, { ...NO_INPUT, my: -0.9 });
+        guests[1].update(1 / 60, NO_INPUT);
+        moved = was && view ? view.players.reduce((n, p, i) => n + Math.hypot(p.x - was!.players[i].x, p.y - was!.players[i].y), 0) : 0;
+        was = view;
+      }
+      return moved;
+    };
+    await play(120);
+    expect(host.sim!.state).toBe('play');
+    return { host, guests, play };
+  };
+
+  it('stops for everybody while anyone has the menu open, and everybody knows who', async () => {
+    const { host, guests, play } = await setUp();
+    const [sam, lea] = guests;
+    expect(await play(10)).toBeGreaterThan(0);
+
+    sam.pause(true);
+    await flush();
+    await flush();
+    const tick = host.sim!.tick;
+    expect(await play(90)).toBe(0);
+    expect(host.sim!.tick).toBe(tick);
+    for (const s of [host, sam, lea]) {
+      expect(s.pausedBy).toEqual([1]);
+      expect(s.names.get(1)).toBe('Sam');
+    }
+
+    // The host opens it too: it takes both to go on.
+    host.pause(true);
+    sam.pause(false);
+    await flush();
+    await flush();
+    await play(30);
+    expect(host.sim!.tick).toBe(tick);
+    expect(lea.pausedBy).toEqual([0]);
+    host.pause(false);
+    await flush();
+    expect(lea.pausedBy).toEqual([]);
+    expect(await play(30)).toBeGreaterThan(0);
+    expect(host.sim!.tick).toBeGreaterThan(tick + 20);
+    host.close();
+  });
+
+  it('shows what a team plays as soon as it is picked, menu still open', async () => {
+    const { host, guests, play } = await setUp();
+    const next = { style: 'direct', attack: 'wings', defence: 'block', extras: [] } as const;
+    guests[0].pause(true);
+    guests[0].setTactics(next);
+    await flush();
+    await play(30);
+    expect(guests[1].update(0, NO_INPUT).view!.tactics[guests[0].myTeam]).toEqual(next);
+    host.close();
+  });
+
+  it('goes on when the one with the menu open leaves', async () => {
+    const { host, guests, play } = await setUp();
+    guests[1].pause(true);
+    await flush();
+    await flush();
+    const tick = host.sim!.tick;
+    await play(20);
+    expect(host.sim!.tick).toBe(tick);
+    guests[1].close();
+    await flush();
+    await flush();
+    await play(20);
+    expect(host.pausedBy).toEqual([]);
+    expect(host.sim!.tick).toBe(tick + 20);
     host.close();
   });
 });

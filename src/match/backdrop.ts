@@ -6,7 +6,6 @@ import { KITS } from './kits';
 import { SimRunner } from './session';
 import { MatchSim } from './sim';
 import { NO_INPUT } from './types';
-import { viewFromSim } from './view';
 
 export class Backdrop implements Scene {
   private readonly scene = new MatchScene(0, KITS);
@@ -26,7 +25,7 @@ export class Backdrop implements Scene {
       if (e.type === 'goal') this.scene.scorer = this.runner.sim.lastGoal?.by ?? -1;
     }
     if (this.runner.sim.state === 'ended' || this.runner.sim.state === 'shootout') this.runner.reset();
-    this.scene.view = viewFromSim(this.runner.sim);
+    this.scene.view = this.runner.view();
     this.scene.update(dt);
   }
 

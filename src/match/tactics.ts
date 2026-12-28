@@ -1,7 +1,8 @@
-// A team's tactics come in three layers that work together:
+// A team's tactics come in three layers that work together, and extras on top:
 //   style    how it keeps and moves the ball in general (balanced, possession, direct)
-//   attack   how it makes chances (wing play, give & go, false nine), or 'standard' for no special plan
-//   defence  what it does without the ball (high press, man to man, low block), or 'standard'
+//   attack   how it makes chances (wing play, give & go, ...), or 'standard' for no special plan
+//   defence  what it does without the ball (high press, low block, ...), or 'standard'
+//   extras   any number of advanced instructions (fast break, high line, ...) that work with all of the above
 // Every outfield player has a fixed role (shirt number) and the style gives that role a job: where it
 // lives relative to the ball, how far it looks around for open space, how close it comes to the man on
 // the ball and how keen it is to run in behind. The attack plan then reshapes those jobs.
@@ -38,6 +39,10 @@ export interface Job {
   rest?: boolean;
   /** A defender on the ball's side pushes up this much further (m). */
   overlap?: number;
+  /** With the ball on the other side he stays out here (m from the middle), high up the pitch: free for the switch. */
+  weak?: number;
+  /** A defender who bombs on: past the ball on its side, level with it on the other. */
+  fly?: boolean;
 }
 
 export interface TacticDef {
@@ -138,8 +143,8 @@ export function isTactic(v: unknown): v is Tactic {
 // --- the attack plan: how chances are made, on top of the style -------------------------------------
 
 /** 'standard' = no special plan: the style on its own. */
-export type AttackPlan = 'standard' | 'wings' | 'onetwo' | 'fluid';
-export const ATTACK_IDS: readonly AttackPlan[] = ['standard', 'wings', 'onetwo', 'fluid'];
+export type AttackPlan = 'standard' | 'wings' | 'onetwo' | 'fluid' | 'switch' | 'target';
+export const ATTACK_IDS: readonly AttackPlan[] = ['standard', 'wings', 'onetwo', 'fluid', 'switch', 'target'];
 
 export interface AttackDef {
   id: AttackPlan;
@@ -164,6 +169,10 @@ export interface AttackDef {
   /** Extra worth of a pass out to the wing, and of a cross into the box (computer). */
   wide: number;
   cross: number;
+  /** Extra worth of the big ball across to the far side (computer). */
+  across: number;
+  /** The striker is the target: he wins the long ball, holds it up, and the others run off him. */
+  target: boolean;
 }
 
 const same = (j: Job): Job => j;
@@ -186,6 +195,8 @@ export const ATTACKS: Record<AttackPlan, AttackDef> = {
     drop: 0.1,
     wide: 0,
     cross: 0.4,
+    across: 0,
+    target: false,
   },
   wings: {
     id: 'wings',
@@ -204,6 +215,8 @@ export const ATTACKS: Record<AttackPlan, AttackDef> = {
     drop: 0,
     wide: 1.6,
     cross: 1,
+    across: 0,
+    target: false,
   },
   onetwo: {
     id: 'onetwo',
@@ -222,6 +235,8 @@ export const ATTACKS: Record<AttackPlan, AttackDef> = {
     drop: 0.15,
     wide: 0,
     cross: 0.2,
+    across: 0,
+    target: false,
   },
   fluid: {
     id: 'fluid',
@@ -240,13 +255,55 @@ export const ATTACKS: Record<AttackPlan, AttackDef> = {
     drop: 1,
     wide: -0.4,
     cross: 0.3,
+    across: 0,
+    target: false,
+  },
+  switch: {
+    id: 'switch',
+    name: 'Switch Play',
+    blurb: 'Crowd one side to draw them over. The far winger waits wide and alone for the long ball across.',
+    back: (j) => ({ ...j, follow: j.follow + 0.14 }),
+    wing: (j) => ({ ...j, follow: j.follow + 0.06, near: 8.5, runs: Math.min(j.runs, 0.5), weak: 21.5 }),
+    striker: (j) => ({ ...j, follow: j.follow + 0.26, ahead: j.ahead - 2, near: 10 }),
+    mid: (j) => ({ ...j, follow: j.follow + 0.34, near: 7.5 }),
+    space: -1.5,
+    far: 15,
+    runners: 0,
+    oneTwo: 0.35,
+    overlap: 0.35,
+    third: 0.2,
+    drop: 0.15,
+    wide: 0.3,
+    cross: 0.8,
+    across: 3,
+    target: false,
+  },
+  target: {
+    id: 'target',
+    name: 'Target Man',
+    blurb: 'Go long to the 7: he wins it, holds it up, and 5, 6 and the 4 burst past him.',
+    back: same,
+    wing: (j) => ({ ...j, x: j.x * 0.66, ahead: j.ahead + 2.5, runs: Math.max(j.runs, 0.6) }),
+    striker: (j) => ({ ...j, follow: 0.1, ahead: j.ahead + 1.5, roam: 4, near: 14, runs: 0.1 }),
+    mid: (j) => ({ ...j, ahead: j.ahead + 4, max: j.max + 5, top: HALF_L - 9, runs: 0.5 }),
+    space: -1,
+    far: 5,
+    runners: 0,
+    oneTwo: 0.3,
+    overlap: 0.15,
+    third: 0.7,
+    drop: 0,
+    wide: 0,
+    cross: 0.9,
+    across: 0,
+    target: true,
   },
 };
 
 // --- the defence plan: what the team does without the ball -----------------------------------------
 
-export type DefencePlan = 'standard' | 'press' | 'man' | 'block';
-export const DEFENCE_IDS: readonly DefencePlan[] = ['standard', 'press', 'man', 'block'];
+export type DefencePlan = 'standard' | 'press' | 'man' | 'block' | 'trap' | 'lanes';
+export const DEFENCE_IDS: readonly DefencePlan[] = ['standard', 'press', 'man', 'block', 'trap', 'lanes'];
 
 export interface DefenceDef {
   id: DefencePlan;
@@ -277,6 +334,12 @@ export interface DefenceDef {
   patience: number;
   /** Seconds of flat-out counter-attack after winning the ball. */
   counter: number;
+  /** How far the block slides across with the ball (share of its distance from the middle). */
+  slide: number;
+  /** The trap: the inside is shut, and out by the line this many more hunters spring on him. 0 = no trap. */
+  trap: number;
+  /** Nobody is marked: everyone stands in the passing lanes, and reads the pass sooner. */
+  lanes: boolean;
 }
 
 export const DEFENCES: Record<DefencePlan, DefenceDef> = {
@@ -299,6 +362,9 @@ export const DEFENCES: Record<DefencePlan, DefenceDef> = {
     man: false,
     patience: 1,
     counter: 1.5,
+    slide: 0.3,
+    trap: 0,
+    lanes: false,
   },
   press: {
     id: 'press',
@@ -319,6 +385,9 @@ export const DEFENCES: Record<DefencePlan, DefenceDef> = {
     man: false,
     patience: 0.7,
     counter: 1,
+    slide: 0.3,
+    trap: 0,
+    lanes: false,
   },
   man: {
     id: 'man',
@@ -339,6 +408,9 @@ export const DEFENCES: Record<DefencePlan, DefenceDef> = {
     man: true,
     patience: 0.7,
     counter: 0.6,
+    slide: 0.3,
+    trap: 0,
+    lanes: false,
   },
   block: {
     id: 'block',
@@ -359,19 +431,127 @@ export const DEFENCES: Record<DefencePlan, DefenceDef> = {
     man: false,
     patience: 0.8,
     counter: 4.5,
+    slide: 0.3,
+    trap: 0,
+    lanes: false,
+  },
+  trap: {
+    id: 'trap',
+    name: 'Wing Trap',
+    blurb: 'Shut the middle and show them the wing. By the touchline the trap snaps: two or three on the ball.',
+    engage: 2,
+    guard: 20,
+    hunters: 1,
+    counterPress: 1,
+    behind: 8.5,
+    low: -HALF_L + 5,
+    high: 1,
+    outlet: -7,
+    width: 0.76,
+    depth: 0.82,
+    mark: 2.3,
+    zone: 13,
+    man: false,
+    patience: 0.75,
+    counter: 2,
+    slide: 0.52,
+    trap: 1,
+    lanes: false,
+  },
+  lanes: {
+    id: 'lanes',
+    name: 'Cut Lanes',
+    blurb: 'Nobody dives in. Everyone stands in the passing lanes, reads the pass and steals it.',
+    engage: 6,
+    guard: 18,
+    hunters: 1,
+    counterPress: 0.5,
+    behind: 9,
+    low: -HALF_L + 5,
+    high: -1,
+    outlet: -7,
+    width: 0.88,
+    depth: 0.9,
+    mark: 2.7,
+    zone: 15,
+    man: false,
+    patience: 2.1,
+    counter: 2.5,
+    slide: 0.34,
+    trap: 0,
+    lanes: true,
+  },
+};
+
+// --- the extras: advanced instructions, any number of them -----------------------------------------
+
+export type Extra = 'break' | 'backs' | 'swap' | 'swarm' | 'line' | 'sweeper';
+export const EXTRA_IDS: readonly Extra[] = ['break', 'backs', 'swap', 'swarm', 'line', 'sweeper'];
+
+export interface ExtraDef {
+  id: Extra;
+  name: string;
+  blurb: string;
+  /** When it shows: with the ball or without it. */
+  phase: 'attack' | 'defence';
+}
+
+export const EXTRAS: Record<Extra, ExtraDef> = {
+  break: {
+    id: 'break',
+    name: 'Fast Break',
+    blurb: 'Win the ball and everybody sprints forward at once, with one more runner in behind.',
+    phase: 'attack',
+  },
+  backs: {
+    id: 'backs',
+    name: 'Flying Backs',
+    blurb: '2 and 3 storm up the wings to join every attack, the 4 stays home. Beware of the counter.',
+    phase: 'attack',
+  },
+  swap: {
+    id: 'swap',
+    name: 'Swap Lanes',
+    blurb: 'The 7 keeps changing places with 5 and 6, so their defenders lose track of who is who.',
+    phase: 'attack',
+  },
+  swarm: {
+    id: 'swarm',
+    name: 'Swarm',
+    blurb: 'Lose the ball and everyone near it pounces to win it straight back. Tiring, and risky if they get out.',
+    phase: 'defence',
+  },
+  line: {
+    id: 'line',
+    name: 'High Line',
+    blurb: 'The defence pushes right up and squeezes the pitch. Big space behind them.',
+    phase: 'defence',
+  },
+  sweeper: {
+    id: 'sweeper',
+    name: 'Sweeper Keeper',
+    blurb: 'The keeper comes far out to clean up balls in behind. Caught out there, he is slow to a shot.',
+    phase: 'defence',
   },
 };
 
 // --- all together -----------------------------------------------------------------------------------
 
-/** Everything a team plays: the general style, how it makes chances, and what it does without the ball. */
+/** Everything a team plays: the general style, how it makes chances, what it does without the ball, and the extras. */
 export interface TeamTactics {
   style: Tactic;
   attack: AttackPlan;
   defence: DefencePlan;
+  /** In the order of EXTRA_IDS, none twice. */
+  extras: readonly Extra[];
 }
 
-export const DEFAULT_TACTICS: TeamTactics = { style: 'balanced', attack: 'standard', defence: 'standard' };
+export const DEFAULT_TACTICS: TeamTactics = { style: 'balanced', attack: 'standard', defence: 'standard', extras: [] };
+
+/** The same extras with one switched on or off, in their usual order. */
+export function toggleExtra(extras: readonly Extra[], id: Extra): Extra[] {
+  return EXTRA_IDS.filter((e) => (e === id ? !extras.includes(e) : extras.includes(e)));
+}
 
 /** Reads tactics from a save file or the network: anything unknown falls back to the default. */
 export function parseTactics(v: unknown): TeamTactics {
@@ -380,6 +560,7 @@ export function parseTactics(v: unknown): TeamTactics {
     style: isTactic(o.style) ? o.style : DEFAULT_TACTICS.style,
     attack: ATTACK_IDS.find((a) => a === o.attack) ?? DEFAULT_TACTICS.attack,
     defence: DEFENCE_IDS.find((d) => d === o.defence) ?? DEFAULT_TACTICS.defence,
+    extras: EXTRA_IDS.filter((e) => Array.isArray(o.extras) && o.extras.includes(e)),
   };
 }
 
@@ -390,8 +571,12 @@ export interface AttackShape extends TacticDef {
 
 const shapes = new Map<string, AttackShape>();
 
-export function attackShape(style: Tactic, plan: AttackPlan): AttackShape {
-  const key = `${style}+${plan}`;
+/** 2 and 3 fly forward and the 4 minds the house. */
+const flyBack = (j: Job): Job => ({ ...j, x: j.x * 1.28, ahead: j.ahead + 12, max: j.max + 10, top: j.top + 15, near: 9, fly: true });
+const stayHome = (j: Job): Job => ({ ...j, ahead: Math.min(j.ahead, -6), max: Math.min(j.max, -1) });
+
+export function attackShape(style: Tactic, plan: AttackPlan, backs = false): AttackShape {
+  const key = `${style}+${plan}+${backs}`;
   let s = shapes.get(key);
   if (!s) {
     const t = TACTICS[style];
@@ -399,8 +584,8 @@ export function attackShape(style: Tactic, plan: AttackPlan): AttackShape {
     const [, back, , wing, , striker, mid] = t.jobs as [null, Job, Job, Job, Job, Job, Job];
     s = {
       ...t,
-      plan: a,
-      jobs: jobs(a.back(back), a.wing(wing), a.striker(striker), a.mid(mid)),
+      plan: backs ? { ...a, overlap: Math.max(a.overlap, 0.8) } : a,
+      jobs: jobs(backs ? flyBack(a.back(back)) : a.back(back), a.wing(wing), a.striker(striker), backs ? stayHome(a.mid(mid)) : a.mid(mid)),
       space: t.space + a.space,
       far: t.far + a.far,
       runners: t.runners + a.runners,
@@ -412,12 +597,67 @@ export function attackShape(style: Tactic, plan: AttackPlan): AttackShape {
 
 /** What a mix of attack and defence plans is called. */
 const IDENTITY: Record<AttackPlan, Record<DefencePlan, string>> = {
-  standard: { standard: 'By the book', press: 'All Over You', man: 'Shadow Squad', block: 'The Fortress' },
-  wings: { standard: 'Flying Wingers', press: 'Storm the Flanks', man: 'Wide & Tight', block: 'Soak & Cross' },
-  onetwo: { standard: 'Quick Feet', press: 'Total Football', man: 'Dance & Duel', block: 'Rope-a-Dope' },
-  fluid: { standard: 'Ghost Striker', press: 'Heavy Metal', man: 'Chaos Theory', block: 'Smash & Grab' },
+  standard: {
+    standard: 'By the book',
+    press: 'All Over You',
+    man: 'Shadow Squad',
+    block: 'The Fortress',
+    trap: 'Dead End',
+    lanes: 'Pickpockets',
+  },
+  wings: {
+    standard: 'Flying Wingers',
+    press: 'Storm the Flanks',
+    man: 'Wide & Tight',
+    block: 'Soak & Cross',
+    trap: 'Sideline Kings',
+    lanes: 'Catch & Cross',
+  },
+  onetwo: {
+    standard: 'Quick Feet',
+    press: 'Total Football',
+    man: 'Dance & Duel',
+    block: 'Rope-a-Dope',
+    trap: 'Cat & Mouse',
+    lanes: 'Steal & Go',
+  },
+  fluid: {
+    standard: 'Ghost Striker',
+    press: 'Heavy Metal',
+    man: 'Chaos Theory',
+    block: 'Smash & Grab',
+    trap: 'Smoke & Mirrors',
+    lanes: 'Phantom Thieves',
+  },
+  switch: {
+    standard: 'Side to Side',
+    press: 'Tidal Wave',
+    man: 'Mirror Match',
+    block: 'Swing & Sting',
+    trap: 'Wide Awake',
+    lanes: 'Crossfire',
+  },
+  target: {
+    standard: 'The Big Man',
+    press: 'Battering Ram',
+    man: 'Street Fight',
+    block: 'Route One',
+    trap: 'Iron Corridor',
+    lanes: 'Hook & Hold',
+  },
 };
 
+/** The name of the mix, and how many extras are on. */
 export function identityOf(t: TeamTactics): string {
-  return IDENTITY[t.attack][t.defence];
+  return IDENTITY[t.attack][t.defence] + (t.extras.length ? ` +${t.extras.length}` : '');
+}
+
+/** Everything a team plays, by name: style, plans (not 'standard'), extras. */
+export function namesOf(t: TeamTactics): string[] {
+  return [
+    TACTICS[t.style].name,
+    ...(t.attack === 'standard' ? [] : [ATTACKS[t.attack].name]),
+    ...(t.defence === 'standard' ? [] : [DEFENCES[t.defence].name]),
+    ...t.extras.map((e) => EXTRAS[e].name),
+  ];
 }

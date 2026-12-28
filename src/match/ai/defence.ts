@@ -11,7 +11,7 @@ import type { MatchSim } from '../sim';
 import { FLAT_OUT, SPRINT, STRIDE, toTeam, WALK } from '../sim';
 import { type DefenceDef, DEFENCES } from '../tactics';
 import { BOX_HALF_W, DT, HALF_L, HALF_W, PLAYERS_PER_TEAM, type Team } from '../types';
-import { type AiMove, clamp, dist, type Pt, readTime, seek, skillOf, type TeamPlan, timeTo } from './common';
+import { type AiMove, clamp, dist, has, type Pt, readTime, seek, skillOf, type TeamPlan, timeTo } from './common';
 
 /** How far off the man on the ball a hunter holds him up (just out of tackling reach). */
 const CONTAIN = 2.35;
@@ -69,7 +69,12 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
   const bt = o ? toTeam(team, o.x + o.vx * 0.3, o.y + o.vy * 0.3) : toTeam(team, b.x + b.vx * 0.3, b.y + b.vy * 0.3);
   const diff = skillOf(sim, team);
   const since = (sim.tick - plan.turn) * DT;
-  const swarm = plan.won && since < def.counterPress;
+  // Just lost it: straight back in, for longer and with more men when that is what they are told.
+  const pounce = has(sim, team, 'swarm');
+  const swarm = plan.won && since < def.counterPress + (pounce ? 1.5 : 0);
+  const highLine = has(sim, team, 'line');
+  // The trap: out by the line there is no way out for him.
+  const trapped = def.trap > 0 && Math.abs(bt.x) > 10 && bt.y < 27;
   const at = (r: number): Pt => toTeam(team, P[base + r].x, P[base + r].y);
   // Right in front of goal everyone goes in; within shooting range, no more waiting.
   const close = bt.y < -HALF_L + def.guard - 5 && Math.abs(bt.x) < BOX_HALF_W + 2;
@@ -84,9 +89,17 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
   const humanNear = o
     ? P.some((q, i) => q.team === team && q.human >= 0 && q.stun <= 0 && sim.down[i] <= 0 && Math.hypot(q.x - o.x, q.y - o.y) < 8)
     : false;
-  const engaged = swarm || danger || bt.y < def.engage;
+  const engaged = swarm || danger || trapped || bt.y < def.engage;
   plan.press = engaged;
-  let hunters = !o || o.role === 0 ? 0 : engaged ? def.hunters + (swarm ? 1 : 0) + (close && def.hunters < 2 ? 1 : 0) : 1;
+  let hunters =
+    !o || o.role === 0
+      ? 0
+      : engaged
+        ? def.hunters +
+          (swarm ? (pounce && since < 1.2 ? 2 : 1) : 0) +
+          (trapped && !swarm ? def.trap : 0) +
+          (close && def.hunters < 2 && !trapped ? 1 : 0)
+        : 1;
   // You are on him already: a teammate covers behind you instead of getting in your way.
   if (humanNear && hunters > 0) hunters--;
   /** Whether one of theirs without the ball would be through on goal if the man at `me` left. */
@@ -136,7 +149,7 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
   const facing = o ? toTeam(team, o.fx, o.fy).y : 0;
   // Time to look up and run at us: drop off. Closed down or facing his own goal: step out.
   const step = !o ? 0 : onBall > 3.5 && facing < 0 ? -2 : onBall < 3 && facing > -0.2 ? 1.5 : 0;
-  let back = clamp(Math.min(bt.y - def.behind + step, bt.y - 2.5), def.low, def.high);
+  let back = clamp(Math.min(bt.y - def.behind + step + (highLine ? 3.5 : 0), bt.y - 2.5), def.low, def.high + (highLine ? 9 : 0));
   // Near our box nobody of theirs is left standing behind the line: it drops with him.
   if (bt.y < -HALF_L + 20) {
     for (let i = foes * PLAYERS_PER_TEAM + 1; i < (foes + 1) * PLAYERS_PER_TEAM; i++) {
@@ -146,7 +159,7 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
     }
   }
   const mid = clamp(back + 8 * def.depth, -HALF_L + 8, Math.max(back + 4, bt.y + 3));
-  const slide = bt.x * 0.3;
+  const slide = bt.x * def.slide;
   const home: Pt[] = [
     { x: 0, y: 0 },
     { x: -8 * def.width + slide, y: back },
@@ -165,7 +178,7 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
   for (const r of [1, 2, 6, 3, 4, 5]) {
     const i = base + r;
     if (P[i].human >= 0 || plan.hunters.includes(i) || i === plan.cover) continue;
-    if (r === 5 && !def.man && !danger) continue;
+    if (r === 5 && !def.man && !def.lanes && !danger) continue;
     free.push(r);
   }
   const men: { i: number; p: Pt; threat: number }[] = [];
@@ -215,6 +228,15 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
     const ul = Math.hypot(ux, uy) || 1;
     const gap = tight * clamp(0.7 + bl / 45 - m.threat * 0.08, 0.6, 1.4);
     const s = { x: a.x + (ux / ul) * gap, y: a.y + (uy / ul) * gap };
+    if (def.lanes && !danger && m !== deepest) {
+      // Not tight on him but in the lane to him, near enough to the ball to get there first.
+      const t = clamp(1 - 4.2 / bl, 0.45, 0.8);
+      const q = { x: bt.x + (a.x - bt.x) * t, y: bt.y + (a.y - bt.y) * t };
+      const k = clamp(1.35 - dist(q, home[r]) / 16, 0.35, 1);
+      spot[r] = { x: home[r].x + (q.x - home[r].x) * k, y: home[r].y + (q.y - home[r].y) * k };
+      if (r <= 2) spot[r].y = clamp(spot[r].y, back - 1, back + 3);
+      return;
+    }
     // Zonal: leave the line for him only as far as he is worth it. But the furthest man behind the line is never
     // let go: one goes with him, the others hold.
     const behind = m === deepest && a.y < home[r].y - 2;
@@ -295,6 +317,8 @@ export function hunt(sim: MatchSim, i: number, rank: number): AiMove {
       uy += lane.y * 0.45;
     }
     if (Math.abs(o.x) > HALF_W - 9) ux -= Math.sign(o.x) * 0.45;
+    // Setting the trap: on his inside shoulder, so that the only way left is along the line.
+    if (def.trap && Math.abs(o.x) > 3) ux -= Math.sign(o.x) * 0.5;
   } else {
     // The second man closes the way out on the other side of the first.
     const f = sim.players[sim.plans[team].hunters[0]];

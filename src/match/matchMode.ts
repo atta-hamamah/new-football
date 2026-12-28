@@ -15,7 +15,7 @@ import { passTargetFor, throughBallFor, throughIsOn } from './passing';
 import { type PauseMenu, pauseMenu } from './pauseMenu';
 import type { Session } from './session';
 import { postOf, postX, swipeIn } from './swipe';
-import { ATTACKS, DEFENCES, identityOf, parseTactics, TACTICS, type TeamTactics } from './tactics';
+import { ATTACKS, DEFENCES, EXTRA_IDS, EXTRAS, identityOf, namesOf, parseTactics, TACTICS, type TeamTactics } from './tactics';
 import { attackGoalY, type CallKind, FIREBALL, type Input, type MatchEvent, type Team } from './types';
 import { SLIDE_TIME } from './sim';
 import type { PlayerView, ViewState } from './view';
@@ -43,13 +43,18 @@ function slideReaches(me: PlayerView, o: PlayerView | null): boolean {
   return Math.hypot(o.x + o.fx * on - me.x, o.y + o.fy * on - me.y) < 4.8;
 }
 
+/** A list of tactics short enough for the strip under the score. */
+const brief = (names: string[]) => (names.length > 4 ? [...names.slice(0, 3), `+${names.length - 3} more`] : names).join(' · ');
+
 /** What changed between two sets of tactics, in words. */
 function changed(a: TeamTactics, b: TeamTactics): string {
   const out: string[] = [];
   if (a.style !== b.style) out.push(TACTICS[b.style].name);
   if (a.attack !== b.attack) out.push(b.attack === 'standard' ? 'no attack plan' : ATTACKS[b.attack].name);
   if (a.defence !== b.defence) out.push(b.defence === 'standard' ? 'no defence plan' : DEFENCES[b.defence].name);
-  return out.join(' · ');
+  for (const e of EXTRA_IDS)
+    if (a.extras.includes(e) !== b.extras.includes(e)) out.push(b.extras.includes(e) ? EXTRAS[e].name : `no ${EXTRAS[e].name}`);
+  return brief(out);
 }
 
 interface HudEls {
@@ -84,6 +89,8 @@ export class MatchMode implements Scene {
   private quitting = false;
   private endPanel: HTMLElement | null = null;
   private menu: PauseMenu | null = null;
+  private pausedNote: HTMLElement | null = null;
+  private pausedKey = '';
   private readonly glow = h('div', { class: 'fever-glow' });
 
   constructor(
@@ -109,14 +116,13 @@ export class MatchMode implements Scene {
     else this.openMenu();
   };
 
-  /** The pause menu: tactics, resume, quit. Against the computer the match stops; on Wi-Fi it goes on. */
+  /** The pause menu: tactics, resume, quit. The match stops while it is open, on Wi-Fi for everybody. */
   private openMenu(): void {
     if (this.menu || this.endShown || this.quitting) return;
     sfx.click();
-    this.session.paused = this.session.canPause;
+    this.session.pause(true);
     const me = this.session.myTeam;
     this.menu = pauseMenu({
-      paused: this.session.canPause,
       current: this.lastView?.tactics[me] ?? parseTactics(save.tactics),
       colors: { mine: this.kits[me].color, keeper: this.kits[me].keeper, theirs: this.kits[1 - me].color },
       onPick: (t) => {
@@ -132,12 +138,35 @@ export class MatchMode implements Scene {
     root().appendChild(this.menu.el);
   }
 
+  private shutMenu(): void {
+    if (!this.menu) return;
+    this.menu.close();
+    this.menu = null;
+    this.session.pause(false);
+  }
+
+  /** Somebody else has stopped the match: say so, and who it is. My own menu says it for me. */
+  private showPaused(): void {
+    const others = this.menu || this.endShown || this.session.lost ? [] : this.session.pausedBy.filter((s) => s !== this.session.mySlot);
+    const key = others.join();
+    if (key === this.pausedKey) return;
+    this.pausedKey = key;
+    this.pausedNote?.remove();
+    this.pausedNote = null;
+    if (!others.length) return;
+    const who = others.map((s) => this.session.names.get(s) ?? 'A player').join(' and ');
+    this.pausedNote = h(
+      'div',
+      { class: 'paused-note', id: 'paused' },
+      h('div', { class: 'glass' }, h('h3', {}, 'GAME PAUSED'), h('p', {}, `${who} opened the menu`)),
+    );
+    root().appendChild(this.pausedNote);
+  }
+
   private closeMenu(): void {
     if (!this.menu) return;
     sfx.click();
-    this.menu.close();
-    this.menu = null;
-    this.session.paused = false;
+    this.shutMenu();
     // The team shows its shape for a moment.
     this.scene.showShape();
   }
@@ -145,16 +174,18 @@ export class MatchMode implements Scene {
   update(dt: number): void {
     const input = this.pens ? this.pens.read() : this.controls.read();
     const { view, events } = this.session.update(dt, input);
+    const paused = this.session.pausedBy.length > 0;
+    this.showPaused();
     if (view) this.penalties(view);
     if (view?.shootout && this.pens) {
       for (const e of events) this.onEvent(e, view);
-      this.pens.update(view.shootout, this.session.paused ? 0 : dt);
+      this.pens.update(view.shootout, paused ? 0 : dt);
       if (view.state === 'ended' && !this.endShown) this.showEnd(view);
       this.lastView = view;
     } else if (view) {
       this.scene.view = view;
       this.scene.passAim = this.aim(view, input);
-      this.follow(view, events, this.session.paused ? 0 : dt);
+      this.follow(view, events, paused ? 0 : dt);
       for (const e of events) this.onEvent(e, view);
       const d = view.duel;
       const defending = view.state === 'duel' && !!d && d.keeperHuman && d.team !== this.session.myTeam && d.dive === -2;
@@ -186,16 +217,14 @@ export class MatchMode implements Scene {
       void banner('Connection lost', 'bad', this.session.lost, 2500).then(() => this.quit());
     }
     // Paused: the picture holds still too.
-    if (!this.pens) this.scene.update(this.session.paused ? 0 : dt);
+    if (!this.pens) this.scene.update(paused ? 0 : dt);
   }
 
   /** Level at full time: from the pitch to the penalty spot (and back again for a rematch). */
   private penalties(v: ViewState): void {
     if (!!v.shootout === !!this.pens) return;
     if (v.shootout) {
-      this.menu?.close();
-      this.menu = null;
-      this.session.paused = false;
+      this.shutMenu();
       this.pens = new ShootoutScreen(this.stage, {
         myTeam: this.session.myTeam,
         mySlot: this.session.mySlot,
@@ -278,10 +307,7 @@ export class MatchMode implements Scene {
     if (!this.introduced && v.state === 'play') {
       this.introduced = true;
       const t = v.tactics[1 - me];
-      this.note(
-        `${this.nameOf((1 - me) as Team)} play ${[TACTICS[t.style].name, t.attack === 'standard' ? '' : ATTACKS[t.attack].name, t.defence === 'standard' ? '' : DEFENCES[t.defence].name].filter(Boolean).join(' · ')}`,
-        4.5,
-      );
+      this.note(`${this.nameOf((1 - me) as Team)} play ${brief(namesOf(t))}`, 4.5);
     }
     this.noteT -= dt;
   }
@@ -469,9 +495,8 @@ export class MatchMode implements Scene {
   }
 
   private showEnd(v: ViewState): void {
-    // On Wi-Fi the clock runs on behind the menu: full time closes it.
-    this.menu?.close();
-    this.menu = null;
+    // On Wi-Fi the menu can open in the very moment the match ends.
+    this.shutMenu();
     this.endShown = true;
     const me = this.session.myTeam;
     const mine = v.score[me];
@@ -565,6 +590,7 @@ export class MatchMode implements Scene {
     this.hud.remove();
     this.glow.remove();
     this.menu?.close();
+    this.pausedNote?.remove();
     this.endPanel?.remove();
     sfx.ambience(false);
     this.pens?.destroy();

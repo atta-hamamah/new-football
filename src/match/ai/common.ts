@@ -3,6 +3,7 @@
 
 import type { MatchSim } from '../sim';
 import { PASS_SPEED, SPRINT, toTeam, WALK } from '../sim';
+import { DEFENCES, type Extra } from '../tactics';
 import { DT, HALF_L, HALF_W, PLAYERS_PER_TEAM, type Team } from '../types';
 
 export interface AiMove {
@@ -134,9 +135,12 @@ export function newPlan(): TeamPlan {
   };
 }
 
-/** Seconds before a team's computer players react to a pass by the other side. */
+/** Whether a team has one of the advanced instructions switched on. */
+export const has = (sim: MatchSim, team: Team, e: Extra) => sim.tactics[team].extras.includes(e);
+
+/** Seconds before a team's computer players react to a pass by the other side: less for one that waits in the lanes for it. */
 export function readTime(sim: MatchSim, team: Team): number {
-  return [0.42, 0.29, 0.21][skillOf(sim, team)];
+  return [0.42, 0.29, 0.21][skillOf(sim, team)] * (DEFENCES[sim.tactics[team].defence].lanes ? 0.9 : 1);
 }
 
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));

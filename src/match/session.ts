@@ -5,7 +5,7 @@ import type { TeamKit } from '../render/matchScene';
 import { MatchSim } from './sim';
 import { DEFAULT_TACTICS, type TeamTactics } from './tactics';
 import { DT, type Input, type MatchEvent, type Team } from './types';
-import { type ViewState, viewFromSim } from './view';
+import { interpolate, type ViewState, viewFromSim } from './view';
 
 export interface Session {
   readonly mySlot: number;
@@ -19,9 +19,10 @@ export interface Session {
   close(): void;
   /** Set when the connection is lost (clients). */
   lost?: string;
-  /** Whether the match can stop for the pause menu (only against the computer: on Wi-Fi it goes on). */
-  readonly canPause: boolean;
-  paused: boolean;
+  /** The players (slots) who have the pause menu open: the match stands still, for everybody, until there are none. */
+  readonly pausedBy: readonly number[];
+  /** I open or close the pause menu. */
+  pause(on: boolean): void;
   /** Picks what my team plays (the view shows what each team is playing). */
   setTactics(t: TeamTactics): void;
   /** Colours and names of the two teams, when it is not simply you against the computer. */
@@ -48,6 +49,8 @@ const MAX_STEPS = 15;
 export class SimRunner {
   sim: MatchSim;
   private acc = 0;
+  /** The match one tick ago. */
+  private was: ViewState | null = null;
 
   constructor(private readonly make: () => MatchSim) {
     this.sim = make();
@@ -56,6 +59,16 @@ export class SimRunner {
   reset(): void {
     this.sim = this.make();
     this.acc = 0;
+    this.was = null;
+  }
+
+  /**
+   * What to draw. Ticks and screen frames never quite line up (and a 90 or 120 Hz screen has frames with no tick at
+   * all), so it is the moment in between the last two that this frame belongs to: everything moves in every frame.
+   */
+  view(): ViewState {
+    const now = viewFromSim(this.sim);
+    return this.was ? interpolate(this.was, now, this.acc / DT) : now;
   }
 
   /** Steps as many ticks as fit in `dt`. `inputs` is read each tick. */
@@ -65,6 +78,7 @@ export class SimRunner {
     let steps = 0;
     while (this.acc >= DT && steps++ < MAX_STEPS) {
       this.acc -= DT;
+      if (this.acc < DT || steps === MAX_STEPS) this.was = viewFromSim(this.sim);
       const ev = this.sim.step(inputs());
       all.push(...ev);
       onTick?.(ev);
@@ -84,8 +98,7 @@ export class LocalSession implements Session {
   readonly kits?: readonly [TeamKit, TeamKit];
   readonly teams?: readonly [string, string];
   readonly finish?: NonNullable<Session['finish']>;
-  readonly canPause = true;
-  paused = false;
+  pausedBy: readonly number[] = [];
   private readonly runner: SimRunner;
 
   constructor(
@@ -122,8 +135,12 @@ export class LocalSession implements Session {
   }
 
   update(dt: number, input: Input): { view: ViewState; events: MatchEvent[] } {
-    const events = this.paused ? [] : this.runner.advance(dt, () => new Map([[0, input]]));
-    return { view: viewFromSim(this.runner.sim), events };
+    const events = this.pausedBy.length ? [] : this.runner.advance(dt, () => new Map([[0, input]]));
+    return { view: this.runner.view(), events };
+  }
+
+  pause(on: boolean): void {
+    this.pausedBy = on ? [this.mySlot] : [];
   }
 
   restart(): void {

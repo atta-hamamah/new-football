@@ -1195,6 +1195,39 @@ button {
   animation: fade-in 0.16s ease-out;
 }
 
+/* Somebody else has the menu open. The pause button stays within reach. */
+.paused-note {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  background: rgba(3, 6, 14, 0.55);
+  pointer-events: none !important;
+  animation: fade-in 0.16s ease-out;
+}
+
+.paused-note > div {
+  padding: 20px 38px 18px;
+  border-radius: 22px;
+  text-align: center;
+}
+
+.paused-note h3 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.03em;
+}
+
+.paused-note p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 700;
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;
@@ -1202,7 +1235,7 @@ button {
 }
 
 .pause-card {
-  width: min(860px, 100%);
+  width: min(920px, 100%);
   max-height: 100%;
   overflow: auto;
   border-radius: 22px;
@@ -1251,7 +1284,7 @@ button {
 
 .tac-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
   gap: 14px;
 }
 
@@ -1336,11 +1369,15 @@ button {
   --tone: #78c8ff;
 }
 
+.layer.extras {
+  --tone: #d59bff;
+}
+
 .layer-head {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  margin-bottom: 5px;
+  margin-bottom: 4px;
   font-size: 12px;
   color: var(--muted);
 }
@@ -1352,8 +1389,8 @@ button {
 
 .layer-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 7px;
+  grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr));
+  gap: 6px;
 }
 
 .tactic {
@@ -1361,15 +1398,17 @@ button {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  min-height: 62px;
-  padding: 8px 4px;
-  border-radius: 14px;
+  gap: 3px;
+  min-height: 54px;
+  padding: 5px 2px;
+  border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.13);
   background: rgba(255, 255, 255, 0.045);
   color: #dbe5f8;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 11px;
+  line-height: 1.05;
+  text-align: center;
   font-weight: 800;
   transition:
     transform 0.1s,
@@ -1379,6 +1418,20 @@ button {
 
 .tactic:active {
   transform: scale(0.96);
+}
+
+.tactic svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+/* The general style: three wide buttons, one line each. */
+.layer.style .tactic {
+  flex-direction: row;
+  gap: 7px;
+  min-height: 36px;
+  font-size: 12.5px;
 }
 
 .tactic.on {
@@ -1394,9 +1447,55 @@ button {
   color: var(--tone);
 }
 
+/* Phones on their side: all four rows at once, without scrolling. */
+@media (orientation: landscape) and (max-height: 420px) {
+  .pause-card {
+    padding: 7px 12px 8px;
+    gap: 6px;
+  }
+
+  .pause-actions .btn {
+    padding: 7px 16px;
+  }
+
+  .layers {
+    gap: 5px;
+  }
+
+  .layer-head {
+    margin-bottom: 2px;
+    font-size: 11px;
+  }
+
+  .layer-head b {
+    font-size: 12.5px;
+  }
+
+  .tactic {
+    min-height: 45px;
+    padding: 3px 1px;
+    gap: 2px;
+    font-size: 10.5px;
+  }
+
+  .tactic svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .layer.style .tactic {
+    min-height: 31px;
+    font-size: 12px;
+  }
+}
+
 @media (max-width: 640px) {
   .tac-body {
     grid-template-columns: 1fr;
+  }
+
+  .layer.extras .layer-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .pause-head {

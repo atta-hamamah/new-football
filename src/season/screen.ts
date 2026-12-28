@@ -1,7 +1,7 @@
 // The season on screen: the table on the left, your next match (or how it all ended) on the right.
 
 import { LocalSession } from '../match/session';
-import { ATTACKS, DEFENCES, parseTactics, TACTICS, type TeamTactics } from '../match/tactics';
+import { namesOf, parseTactics } from '../match/tactics';
 import { closeTactics, tacticsButton } from '../match/tacticsButton';
 import type { Session } from '../match/session';
 import { KITS } from '../match/kits';
@@ -172,12 +172,6 @@ function results(s: Season): HTMLElement | null {
   return h('div', { class: 'last-round' }, h('small', {}, 'Last round'), ...last.map(line));
 }
 
-/** What a team plays, in full: worth knowing before you pick your own tactics. */
-const plays = (t: TeamTactics) =>
-  [TACTICS[t.style].name, t.attack === 'standard' ? '' : ATTACKS[t.attack].name, t.defence === 'standard' ? '' : DEFENCES[t.defence].name]
-    .filter(Boolean)
-    .join(' · ');
-
 /** Out of five: how hard a team is to beat, over all three divisions. */
 const stars = (s: Season, team: number) => {
   const c = clubOf(s, team);
@@ -223,7 +217,8 @@ function nextMatch(stage: Stage, s: Season, play: Play, again: () => void): HTML
         h('b', { id: 'opponent' }, club.name),
         h('em', { title: 'How strong they are' }, stars(s, team)),
       ),
-      h('span', {}, plays(club.tactics)),
+      // Worth knowing before you pick your own.
+      h('span', {}, namesOf(club.tactics).join(' · ')),
     ),
     tacticsButton(),
     h('button', { class: 'btn big', id: 'play-season', onclick: start }, 'Play match'),

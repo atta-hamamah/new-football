@@ -24,7 +24,6 @@ export function tacticsButton(team: Team = 0, onPick?: (t: TeamTactics) => void)
     sfx.unlock();
     sfx.click();
     card = pauseMenu({
-      paused: false,
       current: parseTactics(save.tactics),
       colors: { mine: KITS[team].color, keeper: KITS[team].keeper, theirs: KITS[1 - team].color },
       onPick: (t) => {

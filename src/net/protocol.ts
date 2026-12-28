@@ -1,10 +1,10 @@
 // Wire format. First byte = message type. Rare lobby messages are JSON; the two
-// hot messages (inputs 60/s, snapshots 30/s) are compact binary.
+// hot messages (inputs 60/s, snapshots 60/s) are compact binary.
 
 import { MAX_BEND } from '../match/swipe';
 import type { Input, Team } from '../match/types';
 
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 14;
 
 export const enum Msg {
   Hello = 1,
@@ -17,6 +17,9 @@ export const enum Msg {
   Bye = 8,
   /** A player picks what their team plays (any time, also mid-match). */
   Tactics = 9,
+  /** A player opens or closes the pause menu; and the host tells everybody who has it open. */
+  Pause = 10,
+  Paused = 11,
 }
 
 export interface LobbyPlayer {
@@ -52,10 +55,17 @@ export interface StartMsg {
 export interface ByeMsg {
   reason: string;
 }
+export interface PauseMsg {
+  on: boolean;
+}
+export interface PausedMsg {
+  by: number[];
+}
 export interface TacticsMsg {
   style: string;
   attack: string;
   defence: string;
+  extras: readonly string[];
 }
 
 const enc = new TextEncoder();

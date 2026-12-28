@@ -1,10 +1,11 @@
 // A joining phone: sends its input, receives snapshots and draws them slightly in the
-// past, blending between the two snapshots around that moment for smooth movement.
+// past, so that movement stays smooth however unevenly they arrive (see playout.ts).
 
 import type { Session } from '../match/session';
 import type { TeamTactics } from '../match/tactics';
 import { type Input, type MatchEvent, type Team } from '../match/types';
-import { decodeSnapshot, interpolate, type ViewState } from '../match/view';
+import { decodeSnapshot, type ViewState } from '../match/view';
+import { Playout } from './playout';
 import {
   type ByeMsg,
   decodeJson,
@@ -16,6 +17,8 @@ import {
   type LobbyPlayer,
   Msg,
   msgType,
+  type PausedMsg,
+  type PauseMsg,
   PROTOCOL_VERSION,
   type StartMsg,
   type TacticsMsg,
@@ -23,19 +26,10 @@ import {
 } from './protocol';
 import type { ClientTransport, GameInfo } from './transport';
 
-/** How far behind real time we draw, so there is always a newer snapshot to blend towards. */
-const RENDER_DELAY = 0.075;
-
-interface Buffered {
-  t: number;
-  view: ViewState;
-}
-
 export class LanClient implements Session {
   mySlot = -1;
   readonly canRestart = false;
-  readonly canPause = false;
-  paused = false;
+  pausedBy: readonly number[] = [];
   readonly names = new Map<number, string>();
   players: LobbyPlayer[] = [];
   hostName = '';
@@ -44,16 +38,19 @@ export class LanClient implements Session {
   onLobby?: (players: LobbyPlayer[]) => void;
   onStart?: () => void;
   onBye?: (reason: string) => void;
-  private buffer: Buffered[] = [];
-  private pendingEvents: MatchEvent[] = [];
+  private readonly playout = new Playout();
+  /** This phone's clock: moves with the frames, and `frameAt` is when the last one was. */
   private clock = 0;
+  private frameAt = 0;
   private lastSent = '';
   private sinceSend = 0;
 
   constructor(
     private readonly transport: ClientTransport,
     readonly name: string,
+    private readonly now: () => number = () => performance.now() / 1000,
   ) {
+    this.frameAt = now();
     transport.onData = (d) => this.onData(d);
     transport.onClose = (reason) => {
       this.lost = reason;
@@ -78,6 +75,11 @@ export class LanClient implements Session {
     this.transport.send(encodeJson(Msg.Tactics, { ...t } satisfies TacticsMsg));
   }
 
+  /** The host stops the match, and tells us (and everybody else) when it has. */
+  pause(on: boolean): void {
+    this.transport.send(encodeJson(Msg.Pause, { on } satisfies PauseMsg));
+  }
+
   private onData(d: Uint8Array): void {
     switch (msgType(d)) {
       case Msg.Welcome:
@@ -95,7 +97,8 @@ export class LanClient implements Session {
         const m = decodeJson<StartMsg>(d);
         this.players = m.players;
         for (const p of m.players) this.names.set(p.slot, p.name);
-        this.buffer = [];
+        this.playout.clear();
+        this.pausedBy = [];
         const first = !this.started;
         this.started = true;
         if (first) this.onStart?.();
@@ -103,18 +106,14 @@ export class LanClient implements Session {
       }
       case Msg.Snap: {
         const { view, events } = decodeSnapshot(decodeSnapFloats(d));
-        // Drop out-of-order snapshots.
-        const last = this.buffer[this.buffer.length - 1];
-        if (last && view.tick <= last.view.tick) {
-          if (view.tick < last.view.tick - 120)
-            this.buffer = []; // match restarted
-          else return;
-        }
-        this.buffer.push({ t: this.clock, view });
-        if (this.buffer.length > 30) this.buffer.shift();
-        this.pendingEvents.push(...events);
+        // Messages come in between frames: a frame's worth of precision would not do.
+        this.playout.push(view, events, this.clock + (this.now() - this.frameAt));
         break;
       }
+      case Msg.Paused:
+        this.pausedBy = decodeJson<PausedMsg>(d).by;
+        this.playout.hold(this.pausedBy.length > 0);
+        break;
       case Msg.Bye:
         this.lost = decodeJson<ByeMsg>(d).reason;
         this.onBye?.(this.lost);
@@ -126,6 +125,7 @@ export class LanClient implements Session {
 
   update(dt: number, input: Input): { view: ViewState | null; events: MatchEvent[] } {
     this.clock += dt;
+    this.frameAt = this.now();
     // Inputs: send at most 60/s, and immediately when they change.
     this.sinceSend += dt;
     const key = `${input.mx.toFixed(2)},${input.my.toFixed(2)},${input.pass},${input.shoot},${input.long},${input.through},${input.fever},${input.dive},${input.ax.toFixed(2)},${input.ay.toFixed(2)},${input.sx.toFixed(2)},${input.sy.toFixed(2)},${input.bend.toFixed(3)}`;
@@ -137,21 +137,7 @@ export class LanClient implements Session {
       }
     }
 
-    const events = this.pendingEvents;
-    this.pendingEvents = [];
-    const buf = this.buffer;
-    if (!buf.length) return { view: null, events };
-    const rt = this.clock - RENDER_DELAY;
-    let view = buf[buf.length - 1].view;
-    for (let i = buf.length - 1; i > 0; i--) {
-      const a = buf[i - 1];
-      const b = buf[i];
-      if (a.t <= rt && rt <= b.t) {
-        view = interpolate(a.view, b.view, (rt - a.t) / (b.t - a.t || 1));
-        break;
-      }
-    }
-    return { view, events };
+    return this.playout.step(dt, this.clock);
   }
 
   restart(): void {}

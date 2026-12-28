@@ -4,7 +4,7 @@
 
 import { hex } from '../ui/dom';
 import { MatchSim } from './sim';
-import { DEFAULT_TACTICS, SHIRT, type TeamTactics } from './tactics';
+import { DEFAULT_TACTICS, type Extra, SHIRT, type TeamTactics } from './tactics';
 import { BOX_DEPTH, BOX_HALF_W, DT, GOAL_HALF, HALF_L, HALF_W, NO_INPUT, PLAYERS_PER_TEAM } from './types';
 
 /** Which half of the game the board shows. */
@@ -19,12 +19,19 @@ const H = HALF_W * 2 * S + PAD * 2;
 const LOOP = 7.5;
 
 /** Where the ball starts: who has it (role) and where (our team coordinates). */
-function opening(t: TeamTactics, phase: Phase, n: number): { role: number; x: number; y: number } {
+function opening(t: TeamTactics, phase: Phase, n: number, extra?: Extra): { role: number; x: number; y: number } {
   const side = n % 2 ? 1 : -1;
+  if (extra === 'break') return { role: 6, x: side * 4, y: -12 };
+  if (extra === 'backs') return { role: 6, x: side * 6, y: 3 };
+  if (extra === 'swarm') return { role: 6, x: side * 5, y: 10 };
+  if (extra === 'sweeper') return { role: 6, x: side * 4, y: 9 };
   if (phase === 'attack') {
+    if (t.attack === 'switch') return { role: side < 0 ? 3 : 4, x: side * 14, y: 0 };
+    if (t.attack === 'target') return { role: 6, x: side * 4, y: -9 };
     if (t.attack === 'wings') return { role: side < 0 ? 3 : 4, x: side * 13, y: 2 };
     return { role: 6, x: side * 3, y: -4 };
   }
+  if (t.defence === 'trap') return { role: side < 0 ? 3 : 4, x: side * 12, y: 8 };
   if (t.defence === 'press') return { role: side < 0 ? 1 : 2, x: side * 7, y: 14 };
   return { role: 6, x: side * 3, y: t.defence === 'block' ? 2 : 6 };
 }
@@ -35,6 +42,8 @@ export class TacticBoard {
   private sim!: MatchSim;
   private phase: Phase = 'attack';
   private tactics: TeamTactics = DEFAULT_TACTICS;
+  /** The extra to show off, if one has just been picked. */
+  private extra?: Extra;
   private n = 0;
   private t = 0;
   private acc = 0;
@@ -54,8 +63,9 @@ export class TacticBoard {
     this.raf = requestAnimationFrame(this.frame);
   }
 
-  show(tactics: TeamTactics, phase: Phase): void {
+  show(tactics: TeamTactics, phase: Phase, extra?: Extra): void {
     this.tactics = tactics;
+    this.extra = extra;
     this.phase = phase;
     this.n = 0;
     this.reset();
@@ -71,7 +81,7 @@ export class TacticBoard {
     sim.setTactics(0, this.tactics);
     sim.setTactics(1, DEFAULT_TACTICS);
     sim.state = 'play';
-    const o = opening(this.tactics, this.phase, this.n);
+    const o = opening(this.tactics, this.phase, this.n, this.extra);
     const mine = this.phase === 'attack';
     const i = (mine ? 0 : PLAYERS_PER_TEAM) + o.role;
     // Let both teams settle into shape round a man standing on the ball, then let them play.
@@ -88,6 +98,8 @@ export class TacticBoard {
     }
     sim.removeHuman(0);
     p.protect = 0.6;
+    // These two are about the moment the ball changes hands: it has just done so.
+    if (this.extra === 'break' || this.extra === 'swarm') Object.assign(sim.plans[0], { won: true, turn: sim.tick, tick: -1e6 });
     this.sim = sim;
     this.t = 0;
     this.over = -1;

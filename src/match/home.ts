@@ -155,7 +155,7 @@ const HOW_TO: [string, string][] = [
   ],
   [
     'Tactics',
-    'Mix a general style with an attack plan and a defence plan. Tap the plan at the top left to change it mid-match. SHOOT while your pass is on its way for a first-time shot.',
+    'Mix a general style with an attack plan and a defence plan, and add as many Advanced extras as you like. Tap the plan at the top left to change it mid-match. SHOOT while your pass is on its way for a first-time shot.',
   ],
   [
     'Fever',

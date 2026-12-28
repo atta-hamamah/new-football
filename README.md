@@ -62,15 +62,40 @@ A match that ends level goes to a shootout: five kicks each, then sudden death. 
 
 ## Tactics
 
-A team's tactics have three layers that work together. Set them before kick-off, or any time in a match: tap the plan at the top left (against the computer the match pauses). The board next to them plays the real match AI, so it shows what your team will actually do.
+A team's tactics have three layers that work together, and advanced extras on top. Set them before kick-off, or any time in a match: tap the plan at the top left (the match pauses). The board next to them plays the real match AI, so it shows what your team will actually do.
 
-| Layer       | Choices                                                                                                                                                                                                                                                    |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **General** | **Balanced**, **Possession** (everyone comes close to show for the ball), **Direct** (through balls and long balls)                                                                                                                                        |
-| **Attack**  | **Wing Play** (wingers hug the line, 2 and 3 overlap, the box fills up for the cross), **Give & Go** (the passer sprints on for the return, a third man runs beyond), **False Nine** (the 7 drops off and drags his marker out, others dart into the hole) |
-| **Defence** | **High Press** (hunts in packs, swarms the ball when it is lost, leaves space behind and tires), **Man to Man** (everyone shadows his own man), **Low Block** (two tight lines in front of the box, then a flat-out counter-attack)                        |
+**General** (pick one): how you move the ball.
 
-On Wi-Fi each team has its own: set them in the lobby (the first player on a team sets them for kick-off), and anyone on the team can change them during the match, which goes on meanwhile. Tap an attack or defence plan again to switch it off. The computer picks plans of its own, changes them with the score, and tells you when it does.
+- **Balanced**; **Possession**: everyone comes close to show for the ball; **Direct**: through balls and long balls.
+
+**Attack** (one or none): how you make chances.
+
+- **Wing Play**: wingers hug the line, 2 and 3 overlap, the box fills up for the cross.
+- **Give & Go**: the passer sprints on for the return, a third man runs beyond.
+- **False Nine**: the 7 drops off and drags his marker out, others dart into the hole.
+- **Switch Play**: crowd one side, and hit the far winger waiting alone on the other.
+- **Target Man**: long to the 7, who holds it up while the others burst past him.
+
+**Defence** (one or none): how you win it back.
+
+- **High Press**: hunts in packs, swarms the ball when it is lost, leaves space behind and tires.
+- **Man to Man**: everyone shadows his own man.
+- **Low Block**: two tight lines in front of the box, then a flat-out counter-attack.
+- **Wing Trap**: the middle is shut; out by the touchline two or three jump on the ball.
+- **Cut Lanes**: nobody dives in, everyone stands in the passing lanes and steals the pass.
+
+**Advanced** (as many as you like, with any of the above):
+
+- **Fast Break**: win the ball and the forwards go all the way at once, with an extra runner.
+- **Flying Backs**: 2 and 3 join every attack while the 4 stays home. Open to the counter.
+- **Swap Lanes**: the 7 keeps changing places with 5 and 6.
+- **Swarm**: lose the ball and everyone near it pounces. Tiring.
+- **High Line**: the defence pushes up and squeezes the pitch. Space behind.
+- **Sweeper Keeper**: the keeper cleans up far off his line, and is slower to a shot from out there.
+
+`npm run lab -- tactics` and `npm run lab -- extras` play hundreds of matches to check that none of them is simply the best.
+
+On Wi-Fi each team has its own: set them in the lobby (the first player on a team sets them for kick-off), and anyone on the team can change them during the match. While a player has the menu open the match is paused for everybody, and the other phones say who it is. Tap an attack or defence plan again to switch it off. The computer picks plans of its own, changes them with the score, and tells you when it does.
 
 ## Scripts
 
@@ -119,4 +144,4 @@ android/, ios/   Native projects; the in-app LanNet plugin lives in
                  android/app/src/main/java/.../LanNetPlugin.java and ios/App/App/LanNetPlugin.swift
 ```
 
-**Wi-Fi multiplayer design.** The host phone runs the only real simulation. Other phones send their joystick and buttons (7 bytes, up to 60/s) and receive compact snapshots 30 times a second. They draw them about 75 ms behind real time, blended for smoothness. Phones find each other with Bonjour/mDNS (`_spotkick._tcp`), so nobody types IP addresses. Players who leave are handed back to the computer.
+**Wi-Fi multiplayer design.** The host phone runs the only real simulation. Other phones send their joystick and buttons (7 bytes, up to 60/s) and receive a compact snapshot (half a kilobyte) every tick, 60 times a second. They play them back on the host's clock, 40 to 160 ms behind it depending on how evenly the network delivers, and let everybody run on for a moment when one is late (`src/net/playout.ts`). Phones find each other with Bonjour/mDNS (`_spotkick._tcp`), so nobody types IP addresses. Players who leave are handed back to the computer.

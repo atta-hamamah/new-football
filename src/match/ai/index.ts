@@ -9,7 +9,7 @@ import { FORMATION, SPRINT, toTeam, WALK } from '../sim';
 import { DT, HALF_L, HALF_W, PLAYERS_PER_TEAM, type Team } from '../types';
 import { planAttack, runMove } from './attack';
 import { carrierThink } from './carrier';
-import { type AiMove, chaseFor, clamp, seek, skillOf, holdRun, type TeamPlan, timeTo } from './common';
+import { type AiMove, chaseFor, clamp, has, seek, skillOf, holdRun, type TeamPlan, timeTo } from './common';
 import { closeDown, hunt, lungeMove, planDefence } from './defence';
 
 export { bestPass, onPass, type PassOption } from './attack';
@@ -154,7 +154,9 @@ function keeperThink(sim: MatchSim, i: number, formationOnly: boolean): AiMove {
   const dx = bt.x;
   const dy = bt.y + HALF_L;
   const d = Math.hypot(dx, dy) || 1;
-  const out = d > 30 ? 5 : d > 14 ? 3.4 : clamp(d * 0.22, 0.9, 3);
+  // A sweeper stands far off his line while the ball is away: everything played in behind is his.
+  const sweeper = has(sim, team, 'sweeper');
+  const out = d > 30 ? (sweeper ? clamp((d - 24) * 0.75, 5, 15) : 5) : d > 14 ? 3.4 : clamp(d * 0.22, 0.9, 3);
   let tx = clamp((dx / d) * out, -2.6, 2.6);
   let ty = -HALF_L + 0.6 + (dy / d) * out;
   let speed = SPRINT * 0.8;
@@ -163,13 +165,17 @@ function keeperThink(sim: MatchSim, i: number, formationOnly: boolean): AiMove {
     const lx = clamp(b.x + b.vx * 0.45, -HALF_W + 1, HALF_W - 1);
     const ly = clamp(b.y + b.vy * 0.45, -HALF_L + 1, HALF_L - 1);
     const lt = toTeam(team, lx, ly);
-    if (!b.flying && lt.y < -HALF_L + 10 && Math.abs(lt.x) < 10) {
-      const mine = timeTo(p, lx, ly);
+    const to = sweeper && (b.flying || sim.passTo) ? sim.receivePoint() : null;
+    const [gx, gy] = to ? [to.x, to.y] : [lx, ly];
+    const gt = to ? toTeam(team, gx, gy) : lt;
+    const deep = sweeper ? 24 : 10;
+    if ((!b.flying || to) && gt.y < -HALF_L + deep && Math.abs(gt.x) < (sweeper ? 17 : 10)) {
+      const mine = timeTo(p, gx, gy);
       let theirs = 9;
-      for (const e of sim.players) if (e.team !== team) theirs = Math.min(theirs, timeTo(e, lx, ly));
-      if (mine < theirs - 0.05) {
-        tx = lt.x;
-        ty = lt.y;
+      for (const e of sim.players) if (e.team !== team) theirs = Math.min(theirs, timeTo(e, gx, gy));
+      if (mine < theirs - (gt.y > -HALF_L + 10 ? 0.15 : 0.05)) {
+        tx = gt.x;
+        ty = gt.y;
         speed = SPRINT;
       }
     }

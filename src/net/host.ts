@@ -1,5 +1,5 @@
 // The host phone: runs the lobby, then the authoritative match. Every client only sends
-// inputs; the host simulates and broadcasts snapshots 30 times a second.
+// inputs; the host simulates and broadcasts a snapshot every tick, 60 times a second.
 
 import type { Session } from '../match/session';
 import { SimRunner } from '../match/session';
@@ -19,6 +19,8 @@ import {
   type LobbyPlayer,
   Msg,
   msgType,
+  type PausedMsg,
+  type PauseMsg,
   PROTOCOL_VERSION,
   type StartMsg,
   type TacticsMsg,
@@ -27,13 +29,13 @@ import {
 import type { HostTransport } from './transport';
 
 export const MAX_PLAYERS = 12;
-const SNAP_EVERY = 2; // ticks (60 Hz / 2 = 30 snapshots per second)
 
 export class LanHost implements Session {
   readonly mySlot = 0;
   readonly canRestart = true;
-  readonly canPause = false;
-  paused = false;
+  pausedBy: readonly number[] = [];
+  /** Seconds since the others last heard from us, while the match is paused. */
+  private quiet = 0;
   /** What each player brought along, by slot. A team kicks off with its first player's. */
   private readonly brought = new Map<number, TeamTactics>();
   /** What each team plays, as its players last picked it in the match (kept for rematches). */
@@ -46,7 +48,6 @@ export class LanHost implements Session {
   private readonly peerSlot = new Map<string, number>();
   private readonly inputs = new Map<number, Input>();
   private runner: SimRunner | null = null;
-  private pendingEvents: MatchEvent[] = [];
 
   constructor(
     private readonly transport: HostTransport,
@@ -116,6 +117,11 @@ export class LanHost implements Session {
         if (slot !== undefined) this.inputs.set(slot, decodeInput(data));
         break;
       }
+      case Msg.Pause: {
+        const slot = this.peerSlot.get(peer);
+        if (slot !== undefined) this.menu(slot, decodeJson<PauseMsg>(data).on === true);
+        break;
+      }
       case Msg.Tactics: {
         const p = this.players.find((x) => x.slot === this.peerSlot.get(peer));
         if (p) this.pickTactics(p, parseTactics(decodeJson<TacticsMsg>(data)));
@@ -133,9 +139,22 @@ export class LanHost implements Session {
     this.players = this.players.filter((p) => p.slot !== slot);
     this.inputs.delete(slot);
     this.brought.delete(slot);
-    // Their player is handed back to the computer.
+    // Their player is handed back to the computer, and nobody waits for them.
     this.runner?.sim.removeHuman(slot);
+    this.menu(slot, false);
     this.broadcastLobby();
+  }
+
+  pause(on: boolean): void {
+    this.menu(this.mySlot, on);
+  }
+
+  /** Somebody opens or closes the pause menu: the match stops for the first and goes on after the last. */
+  private menu(slot: number, open: boolean): void {
+    if (!this.started || open === this.pausedBy.includes(slot)) return;
+    this.pausedBy = open ? [...this.pausedBy, slot] : this.pausedBy.filter((s) => s !== slot);
+    this.quiet = 0;
+    this.transport.broadcast(encodeJson(Msg.Paused, { by: [...this.pausedBy] } satisfies PausedMsg));
   }
 
   setTactics(t: TeamTactics): void {
@@ -172,6 +191,7 @@ export class LanHost implements Session {
       }
     }
     this.started = true;
+    for (const slot of this.pausedBy) this.menu(slot, false);
     const roster = [...this.players];
     this.runner = new SimRunner(() => {
       const sim = new MatchSim({ duration, difficulty: 1, seed: (Math.random() * 2 ** 32) >>> 0 });
@@ -188,6 +208,15 @@ export class LanHost implements Session {
   update(dt: number, input: Input): { view: ViewState | null; events: MatchEvent[] } {
     if (!this.runner) return { view: null, events: [] };
     const runner = this.runner;
+    if (this.pausedBy.length) {
+      // Still there, and this is what everybody plays now: tactics are what the menu is for.
+      this.quiet += dt;
+      if (this.quiet > 0.25) {
+        this.quiet = 0;
+        this.transport.broadcast(encodeSnap(encodeSnapshot(viewFromSim(runner.sim), [])));
+      }
+      return { view: runner.view(), events: [] };
+    }
     const events = runner.advance(
       dt,
       () => {
@@ -197,14 +226,11 @@ export class LanHost implements Session {
         return m;
       },
       (ev) => {
-        this.pendingEvents.push(...ev);
-        if (runner.sim.tick % SNAP_EVERY === 0) {
-          this.transport.broadcast(encodeSnap(encodeSnapshot(viewFromSim(runner.sim), this.pendingEvents)));
-          this.pendingEvents = [];
-        }
+        // Half a kilobyte: nothing for Wi-Fi, and the sooner it is there the less the others have to wait.
+        this.transport.broadcast(encodeSnap(encodeSnapshot(viewFromSim(runner.sim), ev)));
       },
     );
-    return { view: viewFromSim(runner.sim), events };
+    return { view: runner.view(), events };
   }
 
   restart(): void {

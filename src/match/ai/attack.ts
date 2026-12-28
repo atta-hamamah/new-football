@@ -16,6 +16,7 @@ import {
   type Brain,
   clamp,
   dist,
+  has,
   lastLine,
   laneGap,
   passClearance,
@@ -28,14 +29,20 @@ import {
 
 export function shapeOf(sim: MatchSim, team: Team): AttackShape {
   const t = sim.tactics[team];
-  return attackShape(t.style, t.attack);
+  return attackShape(t.style, t.attack, t.extras.includes('backs'));
 }
+
+/** Seconds of flat-out counter-attack a team plays after winning the ball. */
+const counterTime = (sim: MatchSim, team: Team) => DEFENCES[sim.tactics[team].defence].counter + (has(sim, team, 'break') ? 3 : 0);
 
 /** Just won the ball, and still inside the time the team's defence plan gives to a flat-out counter-attack. */
 export function onTheBreak(sim: MatchSim, team: Team): boolean {
   const plan = sim.plans[team];
-  return plan.attacking && plan.won && (sim.tick - plan.turn) * DT < DEFENCES[sim.tactics[team].defence].counter;
+  return plan.attacking && plan.won && (sim.tick - plan.turn) * DT < counterTime(sim, team);
 }
+
+/** Seconds between two changes of places (swapping lanes): time to get there and do something with it. */
+const SWAP = 5.5;
 
 /** How far a player off the ball stays behind the line he plays along (m): room for it to move without leaving him past it. */
 const SHY = 1;
@@ -99,6 +106,11 @@ export function bestPass(sim: MatchSim, i: number): PassOption {
     if (running && br.kind === 'overlap') worth += 1 + tac.plan.overlap;
     if (Math.abs(lt.x) > 12) worth += tac.plan.wide;
     if (q.role === 5 && lt.y < line - 3) worth += tac.plan.drop * 0.8;
+    // Over to the winger waiting alone on the other side; or up to the big man.
+    const across = tac.plan.across > 0 && lt.x * pt.x < 0 && Math.abs(lt.x - pt.x) > 17 && open > 4;
+    if (across) worth += tac.plan.across;
+    const target = tac.plan.target && q.role === 5 && gain > 8;
+    if (target) worth += 2;
     // In front of goal with room to shoot.
     if (lt.y > HALF_L - 9 && Math.abs(lt.x) < 8 && open > 1.8) worth += 2.5;
     // Straight back where it came from goes nowhere, unless he is on the move for it.
@@ -109,7 +121,8 @@ export function bestPass(sim: MatchSim, i: number): PassOption {
     if (score > best.score) best = { j, score, lofted: false, clear };
     // Over the top.
     const cross = wide && lt.y > HALF_L - 14 && Math.abs(lt.x) < 9 && d > 8;
-    if ((cross || (overTop && clear < 0.6 && d > 13 && gain > 6)) && d < 40) {
+    const long = across || target;
+    if ((cross || (long && clear < 0.6) || (overTop && clear < 0.6 && d > 13 && gain > 6)) && d < 40) {
       const ft = 0.75 + d * 0.016;
       const land = at(ft);
       // It hangs in the air long enough for everyone near it to get there: what counts is who wins the race.
@@ -117,8 +130,10 @@ export function bestPass(sim: MatchSim, i: number): PassOption {
       for (const e of sim.players) if (e.team !== team) race = Math.min(race, dist(e, land));
       race -= dist(q, land) * 0.6;
       const lo = space(land, ft);
+      // Nobody beats the target man in the air.
+      if (target) race += 2;
       if (race > (cross ? 1.6 : 3)) {
-        const s = Math.min(race, 6) * 0.7 + worth + (cross ? 2.8 * tac.plan.cross - 0.6 : tac.loft || breaking ? -1.8 : -3);
+        const s = Math.min(race, 6) * 0.7 + worth + (cross ? 2.8 * tac.plan.cross - 0.6 : tac.loft || breaking || long ? -1.8 : -3);
         if (s > best.score) best = { j, score: s, lofted: true, clear: lo };
       }
     }
@@ -163,14 +178,21 @@ function anchorFor(role: number, job: Job, h: Pt, c: number, line: number, opps:
   let lane = job.x;
   let ahead = job.ahead;
   let max = job.max;
+  let follow = job.follow;
+  const ballSide = Math.sign(job.x) === Math.sign(h.x) && Math.abs(h.x) > 4;
   if (job.rest) {
     // The defender on the ball's side pushes on; the other tucks in to cover the middle.
-    if (Math.sign(job.x) === Math.sign(h.x) && Math.abs(h.x) > 4) {
+    if (ballSide) {
       ahead += job.overlap ?? 0;
       max += job.overlap ?? 0;
-    } else lane *= 0.6;
+    } else lane *= job.fly ? 0.85 : 0.6;
+  } else if (job.weak && !ballSide && Math.abs(h.x) > 3) {
+    // Everybody is over there: he stays out here on his own, up the pitch, until the ball comes across.
+    lane = Math.sign(job.x) * job.weak;
+    follow = 0;
+    ahead += 3;
   }
-  let x = clamp(lane + (h.x - lane) * job.follow, -(HALF_W - 3), HALF_W - 3);
+  let x = clamp(lane + (h.x - lane) * follow, -(HALF_W - 3), HALF_W - 3);
   let y = Math.min(clamp(c + ahead, h.y + job.min, h.y + max), job.top);
   // Near their box the forwards attack it: the 7 the near post, the far winger the far post,
   // the near winger stays wide for the ball down the line, the 4 waits at the edge for the cut-back.
@@ -184,7 +206,10 @@ function anchorFor(role: number, job: Job, h: Pt, c: number, line: number, opps:
     // Behind the ball, and goal-side of any forward of theirs left up the pitch in this lane:
     // no free run at our goal on the counter.
     // Never so far back that the team splits in two, unless one of theirs is lurking back there.
-    y = clamp(y, h.y - 13, h.y - 1.5);
+    // One who bombs on goes past the ball on its side, and leaves whoever is up there to the others.
+    const on = job.fly && (ballSide || Math.abs(h.x) <= 4);
+    y = clamp(y, h.y - 13, h.y + (on ? 7 : -1.5));
+    if (on) return { x, y: clamp(Math.min(y, line - SHY), -HALF_L + 7, HALF_L - 9) };
     for (const o of opps) if (o.y < y + 2 && Math.abs(o.x - x) < 9) y = Math.min(y, o.y - 2.5);
     y = Math.max(y, -HALF_L + 7);
   } else {
@@ -409,7 +434,19 @@ export function planAttack(sim: MatchSim, team: Team, plan: TeamPlan): void {
     if (br.run > 0 && br.kind !== 'onetwo') running++;
     if (br.run > 0 && r <= 2) backUp = true;
   }
-  const runners = tac.runners + (breaking ? (DEFENCES[sim.tactics[team].defence].counter > 3 ? 2 : 1) : 0);
+  const fast = breaking && has(sim, team, 'break');
+  // The target man has it, or it is on its way to him: go past him, now.
+  const lay = tac.plan.target && !!hp && hp.role === 5;
+  const runners = tac.runners + (breaking ? (counterTime(sim, team) > 3 ? 2 : 1) : 0) + (lay ? 2 : 0);
+
+  // Swapping lanes: every few seconds the striker and one of the wingers do each other's job.
+  const jobs = [0, 1, 2, 3, 4, 5, 6];
+  if (has(sim, team, 'swap')) {
+    const beat = Math.floor((sim.tick * DT) / SWAP) % 4;
+    const wing = beat === 1 ? 3 : beat === 3 ? 4 : 0;
+    const busy = (r: number) => base + r === hub || P[base + r].human >= 0;
+    if (wing && !busy(wing) && !busy(5)) [jobs[wing], jobs[5]] = [5, wing];
+  }
 
   // The passer goes for the return: past his man, into the space ahead of him.
   for (let r = 1; r < PLAYERS_PER_TEAM; r++) {
@@ -484,13 +521,14 @@ export function planAttack(sim: MatchSim, team: Team, plan: TeamPlan): void {
       plan.spot[role] = { x: q.x, y: q.y };
       continue;
     }
-    const job = tac.jobs[role]!;
+    const as = jobs[role];
+    const job = tac.jobs[as]!;
     const br = sim.brain[i];
     const me = toTeam(team, q.x, q.y);
     if (br.run <= 0 && br.cd <= 0 && job.runs > 0 && q.stun <= 0 && running < runners && !help.includes(role)) {
-      const room = line < HALF_L - 8 && me.y > line - 9;
+      const room = line < HALF_L - 8 && me.y > line - (fast ? 14 : 9);
       const third = coming && me.y > h.y - 3 && rng.chance(tac.plan.third * job.runs * 0.5);
-      const go = room && ((free && rng.chance(job.runs * (breaking ? 0.7 : 0.4))) || third);
+      const go = room && ((free && rng.chance(job.runs * (breaking ? 0.7 : 0.4))) || third || (lay && !job.rest && rng.chance(0.5)));
       if (go) {
         const others: Pt[] = [];
         for (let r = 1; r < PLAYERS_PER_TEAM; r++) {
@@ -509,8 +547,11 @@ export function planAttack(sim: MatchSim, team: Team, plan: TeamPlan): void {
       plan.speed[role] = SPRINT;
       continue;
     }
-    let anchor = anchorFor(role, job, h, c, line, opps);
-    if (breaking && !job.rest) anchor.y = Math.min(anchor.y + 6, line - SHY, HALF_L - 6);
+    let anchor = anchorFor(as, job, h, c, line, opps);
+    // Everybody over to the ball's side, but for the man waiting on the other.
+    if (tac.plan.across > 0 && Math.abs(h.x) > 6 && !(job.weak && job.x * h.x < 0)) anchor.x += (h.x - anchor.x) * 0.32;
+    // On the break the forwards go; on a fast break they go all the way.
+    if (breaking && !job.rest) anchor.y = Math.min(fast && as !== 6 ? line : anchor.y + (fast ? 10 : 6), line - SHY, HALF_L - 6);
     if (help.includes(role)) {
       const d = dist(anchor, h) || 1;
       const k = Math.min(1, (help[0] === role ? 9.5 : 13) / d);

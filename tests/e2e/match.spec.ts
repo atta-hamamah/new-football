@@ -6,7 +6,7 @@ interface MatchHook {
     clock: number;
     score: number[];
     players: { x: number; y: number; human: number; team: number }[];
-    tactics: { style: string; attack: string; defence: string }[];
+    tactics: { style: string; attack: string; defence: string; extras: string[] }[];
   } | null;
 }
 // Landscape phones. Software-rendered CI browsers are slow at high resolutions, so 1x pixels.
@@ -149,6 +149,13 @@ test('tactics: three layers are set up before kick-off and remembered', async ({
   await page.click('#defence-block');
   await expect(page.locator('.tactic.on')).toHaveCount(2);
   await page.click('#defence-man');
+  // Extras: any number of them, on top of everything else.
+  await page.click('#extra-break');
+  await page.click('#extra-line');
+  await page.click('#extra-swarm');
+  await page.click('#extra-line');
+  await expect(page.locator('.tactic.on')).toHaveCount(5);
+  await expect(page.locator('.identity')).toHaveText(/ \+2$/);
   const name = await page.locator('.identity').textContent();
   await page.click('#resume');
   await expect(page.locator('.pause-menu')).toHaveCount(0);
@@ -156,7 +163,14 @@ test('tactics: three layers are set up before kick-off and remembered', async ({
 
   await page.reload();
   await page.click('#play-cpu');
-  await expect.poll(async () => (await view(page))?.tactics[0]).toEqual({ style: 'possession', attack: 'wings', defence: 'man' });
+  await expect
+    .poll(async () => (await view(page))?.tactics[0])
+    .toEqual({
+      style: 'possession',
+      attack: 'wings',
+      defence: 'man',
+      extras: ['break', 'swarm'],
+    });
   await expect(page.locator('#plan-pill')).toHaveText(name!);
 });
 
@@ -199,7 +213,9 @@ test('vs computer: kick off, move, pass, clock runs', async ({ page }) => {
   await page.screenshot({ path: 'test-results/match-pause.png' });
   await page.click('#resume');
   await expect(page.locator('.pause-menu')).toHaveCount(0);
-  await expect.poll(async () => (await view(page))!.tactics[0]).toEqual({ style: 'direct', attack: 'onetwo', defence: 'press' });
+  await expect
+    .poll(async () => (await view(page))!.tactics[0])
+    .toEqual({ style: 'direct', attack: 'onetwo', defence: 'press', extras: [] });
   // (A goal just before the pause means a celebration and a kickoff first, with the clock stopped.)
   await expect.poll(async () => (await view(page))!.clock, { timeout: 25_000 }).toBeLessThan(frozen);
 
@@ -207,6 +223,40 @@ test('vs computer: kick off, move, pass, clock runs', async ({ page }) => {
   await page.keyboard.press('Escape');
   await page.click('#quit');
   await expect(page.locator('#play-cpu')).toBeVisible();
+});
+
+test('nothing is drawn at an invalid point: on some phones that is a line to the centre spot', async ({ page }) => {
+  await openMatchMenu(page);
+  await page.click('#play-cpu');
+  await expect.poll(async () => (await view(page))?.state).toBe('kickoff');
+  // Looks through the corners of everything on the screen, a few times a second.
+  await page.evaluate(() => {
+    const w = window as any;
+    const { app } = w.__game.stage;
+    w.__points = 0;
+    w.__invalid = [];
+    const look = (o: any) => {
+      const v = o.context?._gpuData?.[app.renderer.uid]?.geometryData?.vertices as number[] | undefined;
+      if (v) {
+        w.__points += v.length;
+        const n = v.filter((x) => !Number.isFinite(x)).length;
+        if (n) w.__invalid.push(n);
+      }
+      for (const c of o.children ?? []) look(c);
+    };
+    setInterval(() => look(app.stage), 150);
+  });
+  // My ring, the pass target's, a through ball's and the charge meter are all up at some point.
+  for (const key of ['j', 'i', 'k', 'j', 'i', 'k']) {
+    await page.keyboard.down('d');
+    await page.keyboard.down(key);
+    await page.waitForTimeout(500);
+    await page.keyboard.up(key);
+    await page.waitForTimeout(400);
+  }
+  const { points, invalid } = await page.evaluate(() => ({ points: (window as any).__points, invalid: (window as any).__invalid }));
+  expect(points).toBeGreaterThan(10_000);
+  expect(invalid).toEqual([]);
 });
 
 test('four equal buttons in a diamond, all under the thumb', async ({ page }) => {
@@ -241,13 +291,14 @@ test('four equal buttons in a diamond, all under the thumb', async ({ page }) =>
 
   // They have the ball: the buttons say what they do now.
   await page.evaluate(() => {
-    const m = (window as unknown as { __match: { session: { paused: boolean; sim: { state: string; ball: object; players: object[] } } } })
-      .__match;
+    const m = (
+      window as unknown as { __match: { session: { pause(on: boolean): void; sim: { state: string; ball: object; players: object[] } } } }
+    ).__match;
     const { sim } = m.session;
     sim.state = 'play';
     Object.assign(sim.players[13], { x: 6, y: 4, protect: 9 });
     Object.assign(sim.ball, { owner: 13, lastTouch: 13, passTarget: -1 });
-    m.session.paused = true;
+    m.session.pause(true);
   });
   await expect(page.locator('.act.pass .off-ball')).toBeVisible();
   await expect(page.locator('.act.pass .off-ball')).toHaveText('CHASE');
@@ -409,6 +460,7 @@ test('Wi-Fi: one phone hosts, another joins, both play the same match', async ({
   await hostPage.click('#edit-tactics');
   await hostPage.click('#attack-onetwo');
   await hostPage.click('#defence-press');
+  await hostPage.click('#extra-sweeper');
   await hostPage.click('#resume');
   await joinPage.click('#edit-tactics');
   await joinPage.click('#attack-wings');
@@ -420,8 +472,8 @@ test('Wi-Fi: one phone hosts, another joins, both play the same match', async ({
   await hostPage.click('#start-match');
   await expect(joinPage.locator('.mboard')).toBeVisible({ timeout: 5000 });
   const setUp = [
-    { style: 'balanced', attack: 'onetwo', defence: 'press' },
-    { style: 'balanced', attack: 'wings', defence: 'block' },
+    { style: 'balanced', attack: 'onetwo', defence: 'press', extras: ['sweeper'] },
+    { style: 'balanced', attack: 'wings', defence: 'block', extras: [] },
   ];
   await expect.poll(async () => (await view(hostPage))?.tactics).toEqual(setUp);
   await expect.poll(async () => (await view(joinPage))?.tactics).toEqual(setUp);
@@ -469,13 +521,23 @@ test('Wi-Fi: one phone hosts, another joins, both play the same match', async ({
 
   // Sam picks red's tactic from his menu while the match goes on: the host plays it, both screens show it.
   await joinPage.click('#pause');
-  await expect(joinPage.locator('.pause-head h3')).toHaveText('TACTICS');
+  await expect(joinPage.locator('.pause-head h3')).toHaveText('PAUSED');
+  // The match stops on both screens, and the host sees who stopped it.
+  await expect(hostPage.locator('#paused')).toContainText('GAME PAUSED');
+  await expect(hostPage.locator('#paused')).toContainText('Sam opened the menu');
+  await expect(joinPage.locator('#paused')).toHaveCount(0);
+  const stopped = (await view(hostPage))!.clock;
+  await hostPage.waitForTimeout(700);
+  expect((await view(hostPage))!.clock).toBe(stopped);
   await joinPage.click('#tactic-possession');
-  await joinPage.click('#attack-fluid');
-  const want = { style: 'possession', attack: 'fluid', defence: 'block' };
+  await joinPage.click('#attack-switch');
+  await joinPage.click('#extra-backs');
+  const want = { style: 'possession', attack: 'switch', defence: 'block', extras: ['backs'] };
   await expect.poll(async () => (await view(hostPage))!.tactics[1]).toEqual(want);
   await expect.poll(async () => (await view(joinPage))!.tactics[1]).toEqual(want);
   await joinPage.click('#resume');
+  await expect(hostPage.locator('#paused')).toHaveCount(0);
+  await expect.poll(async () => (await view(hostPage))!.clock).toBeLessThan(stopped);
 
   // Sam sets off red's fever: his screen burns gold, the host's red.
   await hostPage.evaluate(() => {
@@ -510,6 +572,8 @@ test('Wi-Fi: one phone hosts, another joins, both play the same match', async ({
 
   // Host quits: the joiner is told.
   await hostPage.click('#pause');
+  await expect(joinPage.locator('#paused')).toContainText('Atta opened the menu');
   await hostPage.click('#quit');
+  await expect(joinPage.locator('#paused')).toHaveCount(0);
   await expect(joinPage.locator('.banner', { hasText: 'Connection lost' })).toHaveCount(1, { timeout: 5000 });
 });

@@ -21,8 +21,9 @@ Hold SHOOT to power up and pick your corner with the stick. The harder you hit i
 🧠 YOUR TEAM, YOUR TACTICS
 Pick a general style, an attack plan and a defence plan, and mix them your way:
 • Style: Balanced, Possession or Direct
-• Attack: Wing Play, Give & Go or False Nine
-• Defence: High Press, Man to Man or Low Block
+• Attack: Wing Play, Give & Go, False Nine, Switch Play or Target Man
+• Defence: High Press, Man to Man, Low Block, Wing Trap or Cut Lanes
+• Advanced: Fast Break, High Line, Sweeper Keeper and three more, as many as you like
 A live board shows what your team will actually do, and you can change plans in the middle of a match.
 
 🎮 EASY TO PICK UP

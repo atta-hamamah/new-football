@@ -5,8 +5,6 @@ import { h } from '../ui/dom';
 import { type TacticsPanelOptions, tacticsPanel } from './tacticsPanel';
 
 export interface PauseMenuOptions extends TacticsPanelOptions {
-  /** Whether the match is stopped while the menu is open (false on Wi-Fi: it goes on). */
-  paused: boolean;
   onResume: () => void;
   /** Left out before kick-off: there is no match to quit yet. */
   onQuit?: () => void;
@@ -28,7 +26,7 @@ export function pauseMenu(o: PauseMenuOptions): PauseMenu {
       h(
         'div',
         { class: 'pause-head' },
-        h('h3', {}, o.paused && o.onQuit ? 'PAUSED' : 'TACTICS'),
+        h('h3', {}, o.onQuit ? 'PAUSED' : 'TACTICS'),
         panel.title,
         h(
           'div',

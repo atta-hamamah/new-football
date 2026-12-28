@@ -6,8 +6,8 @@ const KEY = 'spot-kick:v1';
 export interface SaveData {
   muted: boolean;
   playerName: string;
-  /** What the player's team plays: style, attack and defence (see match/tactics.ts). */
-  tactics: { style: string; attack: string; defence: string };
+  /** What the player's team plays: style, attack, defence and extras (see match/tactics.ts), checked when it is read. */
+  tactics: { style: string; attack: string; defence: string; extras?: readonly string[] };
   /** The season being played (see season/season.ts), checked when it is read. */
   season: unknown;
 }

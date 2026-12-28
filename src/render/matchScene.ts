@@ -12,6 +12,7 @@ import { alongBend } from '../match/swipe';
 import type { ViewState } from '../match/view';
 import type { Scene } from './app';
 import { VIEW_H, VIEW_W } from './app';
+import { arc } from './arc';
 import { SoftLayer, softSprite, vignette } from './soft';
 
 export const PX = 22; // world pixels per metre
@@ -203,6 +204,8 @@ export class MatchScene implements Scene {
   private readonly fxG = new Graphics();
   private readonly flameG = new Graphics();
   private readonly glow = new SoftLayer(0.3);
+  /** The light under whoever has the ball: below the players, so his colour and number stay clear. */
+  private readonly spot = new SoftLayer(0.45);
   private readonly overlay = new Container();
   private readonly sprites: PlayerSprite[] = [];
   private readonly tags = new Map<number, Container>();
@@ -253,6 +256,7 @@ export class MatchScene implements Scene {
     this.shadows.root.alpha = 0.45;
     this.fxG.blendMode = 'add';
     this.glow.root.blendMode = 'add';
+    this.spot.root.blendMode = 'add';
     this.drawBall();
     this.world.addChild(
       this.netG,
@@ -260,6 +264,7 @@ export class MatchScene implements Scene {
       this.lanes,
       this.shadows.root,
       this.trailG,
+      this.spot.root,
       this.playersLayer,
       this.ballShadow,
       this.glow.root,
@@ -329,16 +334,12 @@ export class MatchScene implements Scene {
       const r = 4.2 * PX;
       const a = Math.acos((BOX_DEPTH - 6) / 4.2);
       const a0 = s > 0 ? Math.PI - a : -a;
-      g.moveTo(cx + Math.cos(a0) * r, Math.sin(a0) * r);
-      g.arc(cx, 0, r, a0, a0 + 2 * a);
-      g.stroke(line);
+      arc(g, cx, 0, r, a0, a0 + 2 * a).stroke(line);
       // Corner arcs.
       for (const t of [-1, 1]) {
         const cy = t * W;
         const start = s > 0 ? (t > 0 ? Math.PI : Math.PI / 2) : t > 0 ? -Math.PI / 2 : 0;
-        g.moveTo(gx + Math.cos(start) * PX, cy + Math.sin(start) * PX);
-        g.arc(gx, cy, PX, start, start + Math.PI / 2);
-        g.stroke(line);
+        arc(g, gx, cy, PX, start, start + Math.PI / 2).stroke(line);
       }
     }
 
@@ -769,9 +770,7 @@ export class MatchScene implements Scene {
       const t = this.time * 2.2;
       for (let k = 0; k < 4; k++) {
         const a0 = t + (k * Math.PI) / 2;
-        g.moveTo(man.x + Math.cos(a0) * R * 1.45, man.y + Math.sin(a0) * R * 1.45)
-          .arc(man.x, man.y, R * 1.45, a0, a0 + 0.9)
-          .stroke({ width: 3.5, color, alpha: 0.9, cap: 'round' });
+        arc(g, man.x, man.y, R * 1.45, a0, a0 + 0.9).stroke({ width: 3.5, color, alpha: 0.9, cap: 'round' });
       }
     }
 
@@ -1047,6 +1046,7 @@ export class MatchScene implements Scene {
     const glow = this.glow;
     shadow.begin();
     glow.begin();
+    this.spot.begin();
     const usedTags = new Set<number>();
 
     // Pass target / shot target hints.
@@ -1071,7 +1071,7 @@ export class MatchScene implements Scene {
       s.animate(pos.x, pos.y, dt, p);
       shadow.add(pos.x + 3, pos.y + 6, DISC_R * PX * 1.2, DISC_R * PX * 1.2, 0x000000, 1);
 
-      // Rings: you (yellow), friends (white), ball carrier (subtle).
+      // Rings: you (yellow), friends (white).
       const ring = s.ring.clear();
       const r = DISC_R * PX * 1.05;
       if (p.human >= 0) {
@@ -1079,16 +1079,18 @@ export class MatchScene implements Scene {
         const c = mine ? 0xffe14d : 0xffffff;
         ring.circle(0, 0, r + 3).stroke({ width: 3, color: c, alpha: 0.9 });
         const a0 = this.time * 3;
-        ring.arc(0, 0, r + 8, a0, a0 + 1.2).stroke({ width: 3, color: c, alpha: 0.7, cap: 'round' });
-        ring.arc(0, 0, r + 8, a0 + Math.PI, a0 + Math.PI + 1.2).stroke({ width: 3, color: c, alpha: 0.7, cap: 'round' });
+        arc(ring, 0, 0, r + 8, a0, a0 + 1.2).stroke({ width: 3, color: c, alpha: 0.7, cap: 'round' });
+        arc(ring, 0, 0, r + 8, a0 + Math.PI, a0 + Math.PI + 1.2).stroke({ width: 3, color: c, alpha: 0.7, cap: 'round' });
         glow.add(pos.x, pos.y, (r + 6) * 1.35, (r + 6) * 1.35, c, 0.2);
         // Shot charge meter.
         if (p.charge >= 0) {
           const full = p.charge >= 0.999;
           const col = full ? 0xff3b1f : mix(0xffe14d, 0xff7a00, p.charge);
-          ring
-            .arc(0, 0, r + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, p.charge))
-            .stroke({ width: 6, color: col, cap: 'round' });
+          arc(ring, 0, 0, r + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, p.charge)).stroke({
+            width: 6,
+            color: col,
+            cap: 'round',
+          });
           if (full || Math.random() < p.charge * 0.6) {
             const a = Math.random() * Math.PI * 2;
             this.emit({
@@ -1106,8 +1108,15 @@ export class MatchScene implements Scene {
         tag.position.set(pos.x, pos.y - r - 26);
         tag.visible = true;
         usedTags.add(p.human);
-      } else if (v.ball.owner === i) {
-        ring.circle(0, 0, r + 3).stroke({ width: 2, color: 0xffffff, alpha: 0.45 });
+      }
+      // Whoever has the ball stands in a soft light of his team's colour: found at a glance, whoever he is.
+      if (v.ball.owner === i) {
+        const kit = this.kits[p.team];
+        // Lightened, so that dark shirts shine as well.
+        const c = mix(p.role === 0 ? kit.keeper : kit.color, 0xffffff, 0.3);
+        const beat = 0.5 + 0.5 * Math.sin(this.time * 3.5);
+        const wide = r * (2.7 + beat * 0.25);
+        this.spot.add(pos.x, pos.y, wide, wide, c, 0.36 + beat * 0.1);
       }
       if (p.lunging) {
         // Going in for the tackle: the warning to cut away from him.
@@ -1217,6 +1226,7 @@ export class MatchScene implements Scene {
     }
     shadow.end();
     glow.end();
+    this.spot.end();
   }
 
   destroy(): void {

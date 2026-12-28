@@ -80,6 +80,8 @@ export interface Duel {
   ticks: number;
   /** Ticks a human keeper has to choose a dive. */
   window: number;
+  /** 0..0.4: how far off his line the keeper was caught. */
+  caught: number;
   /** Keeper's choice: undefined = not yet decided, null = stayed. */
   dive: Zone | null | undefined;
   keeperHuman: boolean;
