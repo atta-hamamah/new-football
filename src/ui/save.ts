@@ -10,6 +10,8 @@ export interface SaveData {
   tactics: { style: string; attack: string; defence: string; extras?: readonly string[] };
   /** The season being played (see season/season.ts), checked when it is read. */
   season: unknown;
+  /** Has been through the training. */
+  trained: boolean;
 }
 
 const fresh = (): SaveData => ({
@@ -17,6 +19,7 @@ const fresh = (): SaveData => ({
   playerName: '',
   tactics: { style: 'balanced', attack: 'standard', defence: 'standard' },
   season: null,
+  trained: false,
 });
 
 export function load(): SaveData {

@@ -9,7 +9,9 @@ import { NO_INPUT } from './types';
 
 export class Backdrop implements Scene {
   private readonly scene = new MatchScene(0, KITS);
-  private readonly runner = new SimRunner(() => new MatchSim({ duration: 180, difficulty: 2, seed: (Math.random() * 2 ** 32) >>> 0 }));
+  private readonly runner = new SimRunner(
+    () => new MatchSim({ duration: 180, difficulty: 2, fouls: false, seed: (Math.random() * 2 ** 32) >>> 0 }),
+  );
   private readonly none = new Map([[-1, NO_INPUT]]);
 
   constructor() {

@@ -1,4 +1,4 @@
-// The shootout after a drawn match. Part of the match simulation: it runs where the match runs (this device
+// The shootout after a drawn match, or the one penalty for a foul in the box. Part of the match simulation: it runs where the match runs (this device
 // or the Wi-Fi host), and every screen draws it from a ShootoutView.
 //
 // One kick: ready -> aim (the taker picks his spot) -> run-up (the keeper reads it and may already go)
@@ -17,6 +17,7 @@ export const OUTCOMES: readonly Outcome[] = ['goal', 'saved', 'post', 'wide', 'o
 
 /** Seconds: before the first kick, before every other, a computer taker's pause, and the most a human gets to aim. */
 const FIRST = 2.4;
+const FIRST_SINGLE = 1.5;
 const READY = 0.9;
 const THINK = 0.8;
 export const AIM_LIMIT = 10;
@@ -54,6 +55,8 @@ export interface ShootoutView {
   first: Team;
   kicks: readonly Kick[];
   winner: Team | -1;
+  /** One penalty in a match, not a shootout. */
+  single: boolean;
 }
 
 const NO_TELL: Tell = { col: 0, strength: 0 };
@@ -83,8 +86,10 @@ export class Shootout {
     private readonly difficulty: number,
     /** The human slots of a team, in order (empty = all computer). */
     private readonly humans: (team: Team) => number[],
+    /** Who takes it, when it is just the one. */
+    single?: Team,
   ) {
-    this.rules = new ShootoutRules(rng.chance(0.5) ? 0 : 1);
+    this.rules = single === undefined ? new ShootoutRules(rng.chance(0.5) ? 0 : 1) : new ShootoutRules(single, 1, true);
     this.setUp();
   }
 
@@ -98,7 +103,7 @@ export class Shootout {
     const saver = this.keeper >= 0 ? (inputs.get(this.keeper) ?? NO_INPUT) : null;
     switch (this.phase) {
       case 'ready':
-        if (this.t > (this.rules.kicks.length ? READY : FIRST)) this.enter('aim');
+        if (this.t > (this.rules.single ? FIRST_SINGLE : this.rules.kicks.length ? READY : FIRST)) this.enter('aim');
         break;
       case 'aim':
         if (this.taker >= 0) {
@@ -130,7 +135,8 @@ export class Shootout {
         break;
       case 'result':
         if (this.t > RESULT) {
-          if (this.rules.next === null) this.enter('over');
+          if (this.rules.single) this.done = true;
+          else if (this.rules.next === null) this.enter('over');
           else this.setUp();
         }
         break;
@@ -226,6 +232,7 @@ export class Shootout {
       first: this.rules.first,
       kicks: [...this.rules.kicks],
       winner: this.rules.winner ?? -1,
+      single: this.rules.single,
     };
   }
 }

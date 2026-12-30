@@ -70,6 +70,12 @@ export function aiThink(sim: MatchSim, i: number, formationOnly: boolean): AiMov
   const team = p.team;
   if (sim.state === 'goal') return celebrate(sim, i);
   if (p.role === 0) return keeperThink(sim, i, formationOnly);
+  if (sim.state === 'freekick') {
+    // The taker stands over it; the others find space, or their men. The sim keeps them off the ball and the wall in place.
+    if (b.owner === i) return { vx: 0, vy: 0 };
+    const plan = planFor(sim, team);
+    return plan.attacking && sim.brain[i].run > 0 ? runMove(sim, i) : moveToSpot(sim, i, plan);
+  }
   if (formationOnly || sim.state !== 'play') return formationMove(sim, i);
   if (b.owner === i) return carrierThink(sim, i);
 

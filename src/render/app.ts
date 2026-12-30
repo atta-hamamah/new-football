@@ -83,6 +83,11 @@ export class Stage {
     return { x: (clientX - rect.left - this.offsetX) / this.scale, y: (clientY - rect.top - this.offsetY) / this.scale };
   }
 
+  /** The other way round: where something in the scene is on the page. */
+  toClient(x: number, y: number): { x: number; y: number } {
+    return { x: x * this.scale + this.offsetX, y: y * this.scale + this.offsetY };
+  }
+
   /** The part of the logical space that is on screen: wider (or taller) than 1280x720 on most phones. */
   visibleRect(): { x: number; y: number; w: number; h: number } {
     const s = this.scale;

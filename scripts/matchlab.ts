@@ -40,6 +40,10 @@ export interface Report {
   slides: number;
   slid: number;
   poss0: number;
+  /** Fouls by each team, free kicks shot at goal, and penalties. */
+  fouls: [number, number];
+  frees: number;
+  pens: number;
 }
 
 /** A plausible thumb: runs at goal, passes under pressure, shoots in range, chases without the ball. */
@@ -57,11 +61,23 @@ function thumb(sim: MatchSim, slot: number, mem: { wait: number; hold: number; d
     const zone = luck < 40 ? d.zone.row * 3 + d.zone.col + 1 : luck % 6;
     return { ...NO_INPUT, dive: d.tick > 10 ? zone : -1 };
   }
+  // A free kick: bent round the wall when it is near enough, or played short.
+  if (sim.state === 'freekick') {
+    if (sim.ball.owner !== h.controlled || !sim.freeKick?.placed) return NO_INPUT;
+    const near = HALF_L - p.y * s < 25;
+    const t = Math.round(sim.stateT * 60);
+    if (!near) return { ...NO_INPUT, pass: t > 60 && t % 20 < 4 };
+    const side = sim.tick & 128 ? 1 : -1;
+    return t > 50 && t < 80
+      ? { ...NO_INPUT, shoot: true, sx: side * 0.12, sy: s, bend: 0.11 * side }
+      : { ...NO_INPUT, sx: side * 0.12, sy: s, bend: 0.11 * side };
+  }
   if (sim.state === 'kickoff') return { ...NO_INPUT, pass: sim.tick % 20 < 4 };
   if (sim.ball.owner !== h.controlled) {
     if (sim.possession() === p.team) return NO_INPUT;
     // Slides in now and then when he is close, not always wisely.
     const o = sim.ball.owner >= 0 ? sim.players[sim.ball.owner] : null;
+    // Without a thought for fouls: a real thumb does not think of them either.
     const long = !!o && sim.tick % 40 < 2 && Math.hypot(o.x - p.x, o.y - p.y) < 4.5;
     return { ...NO_INPUT, pass: true, long };
   }
@@ -152,6 +168,9 @@ export function play(
     slides: 0,
     slid: 0,
     poss0: 0,
+    fouls: [0, 0],
+    frees: 0,
+    pens: 0,
   };
   let held = 0;
   let off = 0;
@@ -166,13 +185,18 @@ export function play(
       ? new Map([[0, thumb(sim, 0, mem)], ...(o.two ? [[1, thumb(sim, 1, mem2)] as [number, Input]] : [])])
       : undefined;
     const before = sim.ball.owner;
+    const was = sim.state;
     const hot = [sim.fever.on(0), sim.fever.on(1)];
     for (const e of sim.step(inputs)) {
       if (e.type === 'goal') {
-        r.goals[e.team]++;
         if (hot[e.team]) r.hot++;
       }
       if (e.type === 'fever') r.fevers[e.team]++;
+      if (e.type === 'foul') {
+        r.fouls[sim.teamOf(e.by)]++;
+        if (e.penalty) r.pens++;
+      }
+      if (e.type === 'shot' && was === 'freekick') r.frees++;
       if (e.type === 'lunge' && sim.slideT[e.by] > 0) r.slides++;
       if (e.type === 'call' && e.kind === 'slide') r.slid++;
       if (e.type === 'shot') {
@@ -244,6 +268,7 @@ export function play(
       r.crowd += close;
     }
   }
+  r.goals = [...sim.score];
   r.options /= held || 1;
   r.pressure /= held || 1;
   r.crowd /= held || 1;
@@ -271,7 +296,7 @@ const f = (n: number, d = 1) => n.toFixed(d);
 export function line(label: string, r: Report): string {
   return (
     `${label.padEnd(16)} goals ${f(r.goals[0])}-${f(r.goals[1])}  shots ${f(r.shots[0])}-${f(r.shots[1])} (box ${f(r.box)})  ` +
-    `passes ${f(r.passes, 0)} done ${f((100 * r.done) / (r.done + r.cut || 1), 0)}% cut ${f(r.cut)}  tackles ${f(r.tackles)} (slides ${f(r.slid)} of ${f(r.slides)})  fever ${f(r.fevers[0])}-${f(r.fevers[1])} (${f(r.hot)} goals)  poss ${f(r.poss0 * 100, 0)}%\n` +
+    `passes ${f(r.passes, 0)} done ${f((100 * r.done) / (r.done + r.cut || 1), 0)}% cut ${f(r.cut)}  tackles ${f(r.tackles)} (slides ${f(r.slid)} of ${f(r.slides)})  fever ${f(r.fevers[0])}-${f(r.fevers[1])} (${f(r.hot)} goals)  poss ${f(r.poss0 * 100, 0)}%  fouls ${f(r.fouls[0])}-${f(r.fouls[1])} (free kicks at goal ${f(r.frees)}, penalties ${f(r.pens, 2)})\n` +
     `${''.padEnd(16)} options ${f(r.options, 2)}  gap ${f(r.pressure)}m  spell ${f(r.spell)}s  idle ${f(r.idle * 100, 0)}%  ` +
     `sprint ${f(r.sprint * 100, 0)}%  accel ${f(r.jerk)}  closest pair ${f(r.crowd)}m`
   );

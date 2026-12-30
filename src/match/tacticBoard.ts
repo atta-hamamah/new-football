@@ -77,7 +77,7 @@ export class TacticBoard {
   }
 
   private reset(): void {
-    const sim = new MatchSim({ duration: 600, difficulty: 1, seed: 40 + this.n });
+    const sim = new MatchSim({ duration: 600, difficulty: 1, fouls: false, seed: 40 + this.n });
     sim.setTactics(0, this.tactics);
     sim.setTactics(1, DEFAULT_TACTICS);
     sim.state = 'play';

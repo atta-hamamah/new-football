@@ -28,6 +28,8 @@ export interface Session {
   /** Colours and names of the two teams, when it is not simply you against the computer. */
   readonly kits?: readonly [TeamKit, TeamKit];
   readonly teams?: readonly [string, string];
+  /** Training: a spot on the pitch to run to. */
+  readonly beacon?: { x: number; y: number } | null;
   /** The match counts for something: told how it ended (and whether I won the penalties), says what that was worth. */
   finish?(mine: number, theirs: number, pens: boolean | null): string;
 }

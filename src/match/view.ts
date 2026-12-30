@@ -125,13 +125,26 @@ export function viewFromSim(sim: MatchSim): ViewState {
 
 // --- binary snapshot encoding -----------------------------------------------------------------
 
-const STATES: MatchState[] = ['kickoff', 'play', 'duel', 'goal', 'ended', 'shootout'];
+const STATES: MatchState[] = ['kickoff', 'play', 'duel', 'goal', 'ended', 'shootout', 'freekick', 'penalty'];
 const AREAS: ShotArea[] = ['own', 'long', 'danger', 'impossible'];
 const OUTCOMES = [null, 'goal', 'saved'] as const;
 const HEADER = 32;
 const PER_PLAYER = 7;
 
-const EVENT_TYPES: MatchEvent['type'][] = ['kick', 'pass', 'steal', 'shot', 'goal', 'save', 'whistle', 'bounce', 'lunge', 'call', 'fever'];
+const EVENT_TYPES: MatchEvent['type'][] = [
+  'kick',
+  'pass',
+  'steal',
+  'shot',
+  'goal',
+  'save',
+  'whistle',
+  'bounce',
+  'lunge',
+  'call',
+  'fever',
+  'foul',
+];
 
 function encodeEvent(e: MatchEvent): [number, number, number] {
   const t = EVENT_TYPES.indexOf(e.type);
@@ -148,6 +161,8 @@ function encodeEvent(e: MatchEvent): [number, number, number] {
       return [t, e.team, 0];
     case 'call':
       return [t, e.by, CALL_KINDS.indexOf(e.kind)];
+    case 'foul':
+      return [t, e.by, e.on + (e.penalty ? 100 : 0)];
     case 'shot':
       return [t, e.by, AREAS.indexOf(e.area)];
     case 'goal':
@@ -175,6 +190,8 @@ function decodeEvent(t: number, a: number, b: number, v: ViewState): MatchEvent 
       return { type: 'fever', team: a as Team };
     case 'call':
       return { type: 'call', by: a, kind: CALL_KINDS[b] ?? 'tackle' };
+    case 'foul':
+      return { type: 'foul', by: a, on: b % 100, penalty: b >= 100 };
     case 'shot':
       return { type: 'shot', by: a, area: AREAS[b] };
     case 'goal':
@@ -220,11 +237,12 @@ function encodeShootout(s: ShootoutView | null): number[] {
     s.outcome ? KICK_OUTCOMES.indexOf(s.outcome) : -1,
     s.first,
     s.winner,
+    s.single ? 1 : 0,
     // Kicks alternate from the first team on: only whether each went in.
     ...s.kicks.map((k) => (k.scored ? 1 : 0)),
   ];
 }
-const SHOOTOUT_HEAD = 18;
+const SHOOTOUT_HEAD = 19;
 
 function decodeShootout(f: Float32Array): ShootoutView | null {
   if (f.length < SHOOTOUT_HEAD) return null;
@@ -244,6 +262,7 @@ function decodeShootout(f: Float32Array): ShootoutView | null {
     outcome: (KICK_OUTCOMES[f[15]] as Outcome | undefined) ?? null,
     first,
     winner: f[17] as Team | -1,
+    single: f[18] === 1,
     kicks: Array.from(f.subarray(SHOOTOUT_HEAD), (k, i) => ({ team: (i % 2 ? 1 - first : first) as Team, scored: k === 1 })),
   };
 }

@@ -27,6 +27,8 @@ export interface ShootoutOptions {
   kits: [TeamKit, TeamKit];
   /** What each team is called on this screen. */
   nameOf: (team: Team) => string;
+  /** The match score, shown over a penalty in the middle of a match. */
+  score: readonly [number, number];
 }
 
 export class ShootoutScreen {
@@ -283,11 +285,13 @@ export class ShootoutScreen {
         'div',
         { class: `team ${cls}`, style: `--team:${hex(this.o.kits[t].color)}` },
         h('span', { class: 'team-name' }, this.o.nameOf(t)),
-        h(
-          'div',
-          { class: 'dots' },
-          ...Array.from({ length: each }, (_, i) => h('span', { class: mine[i] ? (mine[i].scored ? 'hit' : 'miss') : '' })),
-        ),
+        v.single
+          ? null
+          : h(
+              'div',
+              { class: 'dots' },
+              ...Array.from({ length: each }, (_, i) => h('span', { class: mine[i] ? (mine[i].scored ? 'hit' : 'miss') : '' })),
+            ),
       );
     };
     this.hud.replaceChildren(
@@ -298,8 +302,8 @@ export class ShootoutScreen {
         h(
           'div',
           { class: 'score' },
-          `${goals(me)} – ${goals(them)}`,
-          h('div', { class: 'stage-name' }, each > 5 ? 'SUDDEN DEATH' : 'PENALTIES'),
+          v.single ? `${this.o.score[me]} – ${this.o.score[them]}` : `${goals(me)} – ${goals(them)}`,
+          h('div', { class: 'stage-name' }, v.single ? 'PENALTY' : each > 5 ? 'SUDDEN DEATH' : 'PENALTIES'),
         ),
         side(them, 'right'),
       ),

@@ -13,6 +13,8 @@ export class ShootoutRules {
   constructor(
     readonly first: Team,
     readonly perSide = 5,
+    /** Just the one kick, for `first`: a penalty in the middle of a match. */
+    readonly single = false,
   ) {}
 
   score(team: Team): number {
@@ -25,6 +27,7 @@ export class ShootoutRules {
 
   /** Who kicks next, or null when it is decided. */
   get next(): Team | null {
+    if (this.single) return this.kicks.length ? null : this.first;
     if (this.winner !== null) return null;
     const second = (1 - this.first) as Team;
     return this.taken(this.first) === this.taken(second) ? this.first : second;
@@ -35,6 +38,7 @@ export class ShootoutRules {
   }
 
   get winner(): Team | null {
+    if (this.single) return null;
     const s = [this.score(0), this.score(1)];
     const t = [this.taken(0), this.taken(1)];
     if (t[0] <= this.perSide && t[1] <= this.perSide) {

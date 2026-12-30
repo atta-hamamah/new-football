@@ -8,7 +8,7 @@
 // has the least running to do, and stay goal-side and a little ball-side of their man.
 
 import type { MatchSim } from '../sim';
-import { FLAT_OUT, SPRINT, STRIDE, toTeam, WALK } from '../sim';
+import { FLAT_OUT, foulFrom, SPRINT, STRIDE, toTeam, WALK } from '../sim';
 import { type DefenceDef, DEFENCES } from '../tactics';
 import { BOX_HALF_W, DT, HALF_L, HALF_W, PLAYERS_PER_TEAM, type Team } from '../types';
 import { type AiMove, clamp, dist, has, type Pt, readTime, seek, skillOf, type TeamPlan, timeTo } from './common';
@@ -21,6 +21,14 @@ const LINGER = 0.9;
 export const WINDUP = 0.16;
 export const LUNGE = 0.24;
 const LUNGE_SPEED = 15.2;
+
+/**
+ * How rash they are, easy to hard: the chance (every tick) of going in from behind when there is nothing else on.
+ * A person runs away from them more than a computer does, and gets more of it.
+ */
+const RASH = [0.02, 0.012, 0.007];
+/** The same for a slide after a person who is getting away. */
+const SLIDE_RASH = [0.25, 0.24, 0.22];
 
 /** Speed that suits the distance to go: stroll, stride or sprint. */
 function pace(d: number, urgent: boolean): number {
@@ -344,7 +352,11 @@ export function hunt(sim: MatchSim, i: number, rank: number): AiMove {
 
   // The moment: he has been held up long enough, or has his back to us and can't see it coming.
   const blind = o.fx * (p.x - o.x) + o.fy * (p.y - o.y) < -0.3 * d;
-  const open = o.protect <= 0.1 && p.tackleCd <= 0 && br.recover <= 0;
+  // Through the back of him is a foul: he waits for a better moment, unless the red mist comes down.
+  const behind = foulFrom(p, o);
+  const open = o.protect <= 0.1 && p.tackleCd <= 0 && br.recover <= 0 && (!behind || sim.rng.chance(RASH[diff] * (o.human >= 0 ? 6 : 1)));
+  // He has gone past him and is getting away: one desperate slide, which as often as not takes the man.
+  if (o.human >= 0 && behind && d > 1.9 && d < 3.4 && speedO > 4.5 && o.protect <= 0.1 && sim.rng.chance(SLIDE_RASH[diff])) sim.slide(i);
   if (open && d < 3.1 && (goalSide || blind) && br.contain > br.patience * (blind ? 0.5 : 1)) {
     br.windup = WINDUP;
     return { vx: p.vx * 0.5, vy: p.vy * 0.5, look: o };
@@ -406,6 +418,7 @@ export function lungeMove(sim: MatchSim, i: number): AiMove | null {
       br.lx = dx / d;
       br.ly = dy / d;
       br.lunge = LUNGE;
+      sim.goesIn(i);
       sim.emit({ type: 'lunge', by: i });
     }
     return { vx: p.vx * 0.8, vy: p.vy * 0.8, look: o };

@@ -7,12 +7,13 @@
 import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { SHIRT } from '../match/tactics';
 import { BOX_DEPTH, BOX_HALF_W, DISC_R, FIREBALL, GOAL_HALF, HALF_L, HALF_W, SIX_DEPTH, SIX_HALF_W, type Team } from '../match/types';
-import { lobHeight } from '../match/passing';
+import { lobHeight, offstage } from '../match/passing';
 import { alongBend } from '../match/swipe';
 import type { ViewState } from '../match/view';
 import type { Scene } from './app';
 import { VIEW_H, VIEW_W } from './app';
 import { arc } from './arc';
+import { Camera, type Clear, type Pt } from './camera';
 import { SoftLayer, softSprite, vignette } from './soft';
 
 export const PX = 22; // world pixels per metre
@@ -214,8 +215,7 @@ export class MatchScene implements Scene {
   private trail: { x: number; y: number }[] = [];
   private shakeAmt = 0;
   private time = 0;
-  private camX = 0;
-  private camY = 0;
+  private readonly camera = new Camera();
   private zoom = BASE_ZOOM;
   private ballSpin = 0;
   private ripple: { side: number; y: number; t: number } | null = null;
@@ -239,6 +239,8 @@ export class MatchScene implements Scene {
   passAim: PassAim | null = null;
   /** Only watching (behind the menus): nobody to point out off screen, and the picture is centred. */
   spectator = false;
+  /** Training: run to here. */
+  beacon: { x: number; y: number } | null = null;
   /** The player to follow after a goal, or -1. */
   scorer = -1;
   view: ViewState | null = null;
@@ -246,6 +248,10 @@ export class MatchScene implements Scene {
   mySlot = -1;
   /** The part of the scene on screen (wider than 1280x720 on long phones); `top` = just below the HUD. */
   screen = { x: 0, y: 0, w: VIEW_W, h: VIEW_H, top: 70 };
+  /** The part of it with no controls and no score on top: the ball and my player are kept in here. */
+  clear: Clear = { left: 260, right: 1000, top: 110, bottom: 680 };
+  /** From here down the buttons are on the right. */
+  padTop = VIEW_H;
 
   constructor(
     readonly viewTeam: Team,
@@ -924,10 +930,15 @@ export class MatchScene implements Scene {
 
     // Camera: follow the ball, zoom in on shots, gentle shake.
     let target = v ? this.w(v.ball.x, v.ball.y) : { x: 0, y: 0 };
+    // These are never to be under a thumb: the ball, and me.
+    const keep: Pt[] = v && !this.spectator ? [target] : [];
+    const me = v?.players.find((p) => p.human === this.mySlot);
+    if (keep.length && me && !offstage(me)) keep.push(this.w(me.x, me.y));
     // During a shot, frame both the ball and the goal.
     if (v?.duel && v.state === 'duel') {
       const g = this.w(v.duel.tx, v.duel.ty);
       target = { x: (target.x + g.x) / 2, y: (target.y + g.y) / 2 };
+      if (keep.length) keep.splice(0, 2, g, keep[0]);
     }
     // In open play, look ahead of the ball: the way it is moving, and up the pitch for whoever attacks.
     let ax = 0;
@@ -945,33 +956,38 @@ export class MatchScene implements Scene {
       if (spot) {
         const s = this.w(spot.x, spot.y);
         target = { x: target.x + (s.x - target.x) * 0.35, y: target.y + (s.y - target.y) * 0.6 };
+        if (keep.length) keep.splice(1, 1, s);
       }
     } else if (v?.state === 'goal' && this.scorer >= 0) {
       const s = v.players[this.scorer];
       target = this.w(s.x, s.y);
+      keep.length = 0;
     }
     this.leadX += (ax - this.leadX) * Math.min(1, dt * 1.6);
     this.leadY += (ay - this.leadY) * Math.min(1, dt * 1.6);
     target = { x: target.x + this.leadX, y: target.y + this.leadY };
     const zoomTarget = BASE_ZOOM * (v?.state === 'duel' ? 1.15 : v?.state === 'goal' ? 1.28 : 1);
     this.zoom += (zoomTarget - this.zoom) * Math.min(1, dt * 3);
-    this.camX += (target.x - this.camX) * Math.min(1, dt * 3.2);
-    this.camY += (target.y - this.camY) * Math.min(1, dt * 3.2);
     const halfVw = VIEW_W / 2 / this.zoom;
     const halfVh = VIEW_H / 2 / this.zoom;
     // Let the camera run past the end lines so a goal never hides under the on-screen buttons.
-    const maxX = Math.max(0, (HALF_L + 14) * PX - halfVw);
-    const maxY = Math.max(0, (HALF_W + 4) * PX - halfVh);
-    const cx = Math.max(-maxX, Math.min(maxX, this.camX));
-    const cy = Math.max(-maxY, Math.min(maxY, this.camY));
+    const max = { x: Math.max(0, (HALF_L + 14) * PX - halfVw), y: Math.max(0, (HALF_W + 4) * PX - halfVh) };
+    // Focus well left of centre: the buttons cover the right, and what is ahead of you matters most.
+    const focus = { x: VIEW_W * (this.spectator ? 0.5 : 0.38), y: VIEW_H / 2 + 14 };
+    this.camera.update(dt, { target, keep, zoom: this.zoom, focus, clear: this.clear, max });
     this.shakeAmt *= Math.pow(0.003, dt);
     this.world.scale.set(this.zoom);
-    // Focus well left of centre: the buttons cover the right, and what is ahead of you matters most.
     this.world.position.set(
-      VIEW_W * (this.spectator ? 0.5 : 0.38) - cx * this.zoom + (Math.random() - 0.5) * this.shakeAmt,
-      VIEW_H / 2 + 14 - cy * this.zoom + (Math.random() - 0.5) * this.shakeAmt,
+      focus.x - this.camera.x * this.zoom + (Math.random() - 0.5) * this.shakeAmt,
+      focus.y - this.camera.y * this.zoom + (Math.random() - 0.5) * this.shakeAmt,
     );
     if (v) this.drawMarkers(v);
+  }
+
+  /** Where a spot on the pitch is in the scene right now. */
+  onScreen(x: number, y: number): Pt {
+    const p = this.w(x, y);
+    return { x: this.world.x + p.x * this.zoom, y: this.world.y + p.y * this.zoom };
   }
 
   /** Teammates outside the view get a marker on the screen edge, pointing at them: who you can pass to. */
@@ -985,7 +1001,13 @@ export class MatchScene implements Scene {
     const top = Math.max(s.y + 40, s.top + 30);
     const bottom = s.y + s.h - 40;
     v.players.forEach((p, i) => {
+      // (Nor anybody who is not in this training exercise.)
       if (p.team !== this.viewTeam) return;
+      if (offstage(p)) {
+        this.markerOf.get(i)?.removeFromParent();
+        this.markerOf.delete(i);
+        return;
+      }
       const wp = this.w(p.x, p.y);
       const px = this.world.x + wp.x * this.zoom;
       const py = this.world.y + wp.y * this.zoom;
@@ -1000,8 +1022,9 @@ export class MatchScene implements Scene {
         this.markers.addChild(m);
         this.markerOf.set(i, m);
       }
-      const mx = Math.max(left, Math.min(right, px));
       const my = Math.max(top, Math.min(bottom, py));
+      // Not under the buttons either.
+      const mx = Math.max(left, Math.min(my > this.padTop - 20 ? Math.min(right, this.clear.right) : right, px));
       m.visible = true;
       m.position.set(mx, my);
       m.children[0].rotation = Math.atan2(py - my, px - mx);
@@ -1049,6 +1072,13 @@ export class MatchScene implements Scene {
     this.spot.begin();
     const usedTags = new Set<number>();
 
+    if (this.beacon) {
+      const t = this.w(this.beacon.x, this.beacon.y);
+      const k = (this.time * 0.9) % 1;
+      marks.circle(t.x, t.y, 2 * PX).fill({ color: 0xc6ff00, alpha: 0.22 });
+      marks.circle(t.x, t.y, 2 * PX).stroke({ width: 5, color: 0xc6ff00, alpha: 0.95 });
+      marks.circle(t.x, t.y, (2 + k * 1.6) * PX).stroke({ width: 4, color: 0xc6ff00, alpha: 0.7 * (1 - k) });
+    }
     // Pass target / shot target hints.
     if (v.duel && (!v.duel.bend || v.duel.tick > v.duel.ticks * 0.55)) {
       const t = this.w(v.duel.tx, v.duel.ty);

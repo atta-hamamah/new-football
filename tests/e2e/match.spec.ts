@@ -577,3 +577,53 @@ test('Wi-Fi: one phone hosts, another joins, both play the same match', async ({
   await expect(joinPage.locator('#paused')).toHaveCount(0);
   await expect(joinPage.locator('.banner', { hasText: 'Connection lost' })).toHaveCount(1, { timeout: 5000 });
 });
+
+test('training: every lesson comes up with its button lit, passes count, and it ends in a match', async ({ page }) => {
+  await openMatchMenu(page);
+  await page.click('#training');
+  const coach = page.locator('#coach');
+  await expect(coach).toContainText('Go to the ring');
+  await expect(page.locator('.match-hud').first()).toBeHidden();
+  await page.click('#coach-skip');
+  await page.click('#coach-skip');
+  await expect(coach).toContainText('0 of 3');
+  await expect(page.locator('.act.pass')).toHaveClass(/coach-on/);
+  await expect(async () => {
+    await page.keyboard.press('j', { delay: 120 });
+    await expect(coach).toContainText(/[1-3] of 3/, { timeout: 1500 });
+  }).toPass({ timeout: 40_000 });
+  const seen = new Set<string>();
+  while (await page.locator('#trained').isHidden()) {
+    seen.add((await coach.locator('b').textContent()) ?? '');
+    await page.click('#coach-skip');
+  }
+  expect(seen.size).toBeGreaterThanOrEqual(12);
+  await page.click('#train-play');
+  await expect(coach).toHaveCount(0);
+  await expect.poll(async () => (await view(page))?.state).toBe('kickoff');
+  await expect(page.locator('.match-hud').first()).toBeVisible();
+});
+
+test('a foul: a free kick, and in the box a penalty with the match score over it', async ({ page }) => {
+  await openMatchMenu(page);
+  await page.click('#play-cpu');
+  await expect.poll(async () => (await view(page))?.state).toBe('kickoff');
+  /** Their player brings my 7 down there. */
+  const foul = (y: number) =>
+    page.evaluate((y) => {
+      const { sim } = (window as unknown as { __match: { session: { sim: Record<string, any> } } }).__match.session; // eslint-disable-line @typescript-eslint/no-explicit-any
+      sim.state = 'play';
+      sim.duel = null;
+      Object.assign(sim.players[6], { x: 3, y, fx: 0, fy: 1 });
+      Object.assign(sim.players[13], { x: 3, y: y - 1.7 });
+      Object.assign(sim.ball, { owner: 6, lastTouch: 6, passTarget: -1, x: 3, y: y + 0.9 });
+      sim.foul(13, 6);
+    }, y);
+  await foul(19);
+  await expect.poll(async () => (await view(page))?.state).toBe('freekick');
+  await expect(page.locator('.kick-hint')).toContainText('Free kick', { timeout: 20_000 });
+  await foul(35);
+  await expect.poll(async () => (await view(page))?.state, { timeout: 20_000 }).toBe('penalty');
+  await expect(page.locator('.pens-hud')).toContainText('PENALTY');
+  await expect(page.locator('.pens-hud .dots')).toHaveCount(0);
+});

@@ -11,8 +11,11 @@ interface Body {
   team: Team;
 }
 
+/** Not in this training exercise at all: waiting well off the pitch. */
+export const offstage = (p: { x: number }): boolean => Math.abs(p.x) > 100;
+
 /**
- * The nearest teammate in the stick direction (no direction = nearest of all). A long ball goes to the
+ * The nearest teammate in the stick direction, -1 if there is nobody (no direction = nearest of all). A long ball goes to the
  * teammate in that direction whose distance best matches a long ball's; with the stick centred, the way
  * the player is facing.
  */
@@ -20,7 +23,8 @@ export function passTargetFor(players: readonly Body[], i: number, dx: number, d
   const p = players[i];
   const range = long ? LONG_BALL_RANGE : 0;
   const mates: number[] = [];
-  for (let j = p.team * PLAYERS_PER_TEAM + 1; j < (p.team + 1) * PLAYERS_PER_TEAM; j++) if (j !== i) mates.push(j);
+  for (let j = p.team * PLAYERS_PER_TEAM + 1; j < (p.team + 1) * PLAYERS_PER_TEAM; j++) if (j !== i && !offstage(players[j])) mates.push(j);
+  if (!mates.length) return -1;
   const dist = (j: number) => Math.hypot(players[j].x - p.x, players[j].y - p.y);
   let mag = Math.hypot(dx, dy);
   if (mag < 0.2) {
@@ -86,7 +90,7 @@ export function throughBallFor(
   let best: ThroughBall = { to: -1, x: p.x, y: p.y, race: -9, lane: 0 };
   let bestS = -Infinity;
   for (let j = p.team * PLAYERS_PER_TEAM + 1; j < (p.team + 1) * PLAYERS_PER_TEAM; j++) {
-    if (j === i) continue;
+    if (j === i || offstage(players[j])) continue;
     const q = players[j];
     const run = running(j);
     // The way he is already going, or up the pitch.

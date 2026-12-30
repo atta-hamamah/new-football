@@ -41,6 +41,17 @@ Landscape; you always attack to the right.
 - When they shoot at you: push the stick toward the ball (to the edge for a high dive) and tap a button to dive. If you don't tap in time, the keeper dives where your stick points.
 - Keyboard: `WASD`/arrows to move, `Shift` to sprint, `J`/`Space` to pass, hold `K` to shoot, `L` long ball (sliding tackle without the ball), `I` through ball, `F` fever.
 
+### Fouls
+
+A tackle is a foul only when it starts from **behind** the man (within 55° of his back) and **not close** to him (more than 1.8 m), and gets him but not the ball: a free kick where it happened, or a penalty in the box. Close to him, from the side or from the front it never is. TACKLE turns red when it would be one. Expect two or three a match, both sides together. Computer players mostly wait for a better moment, but not always. The clock stands still until play goes on.
+
+- **Free kick**: everyone else stands 7 m off. Near goal there is a wall of two or three: bend the ball round it (drag from SHOOT) or push the stick to the edge and shoot over it, not quite at full power. A plain shot along the ground hits it. PASS, LONG and THROUGH work too. After 12 seconds it is played for you.
+- **Penalty**: one kick, the same as in a shootout. In, and the other side kicks off; saved or missed, and the keeper has the ball.
+
+### Training
+
+_New here? Learn to play_ on the home screen: fifteen short exercises, one for every button and move, with only the players each one needs. The button it is about lights up; if it goes wrong the coach says why and sets it up again. Any of them can be skipped.
+
 ### Passes find their man
 
 Whoever a pass is for goes to it by himself until he has it, whatever the stick is doing: PASS, LONG, THROUGH and a dragged LONG alike. The stick is his again the moment he has the ball.
@@ -135,6 +146,7 @@ src/
   duel/      Goal geometry shared by shots in a match and penalties
   shootout/  Penalties after a draw: rules, the computer as keeper and taker, the screen
   season/    The season: clubs, fixtures, table, promotion, and its screen
+  training/  How to play: the lessons (set up, checked), the session that runs them, the coach strip
   match/     7v7: simulation (60 Hz, authoritative), tactics, controls, view/snapshots
     ai/      Computer players: attack (space, runs, passing), carrier, defence (press, mark, tackle)
   net/       Wi-Fi: protocol, host, client, transports (native plugin, dev relay, in-memory)

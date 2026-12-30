@@ -643,7 +643,7 @@ describe('playing along the last defender (there is no offside)', () => {
       }
     }
     expect(past / all).toBeLessThan(0.03);
-    for (const s of states) expect(['kickoff', 'play', 'duel', 'goal', 'shootout', 'ended']).toContain(s);
+    for (const s of states) expect(['kickoff', 'play', 'duel', 'goal', 'shootout', 'ended', 'freekick', 'penalty']).toContain(s);
   }, 30_000);
 });
 

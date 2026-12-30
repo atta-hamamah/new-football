@@ -4,6 +4,7 @@ import type { Stage } from '../render/app';
 import { openSeason, seasonLine, trophies } from '../season/screen';
 import { sfx } from '../ui/audio';
 import { h, showScreen } from '../ui/dom';
+import { startTraining } from '../training/coach';
 import { goFullscreen } from '../ui/fullscreen';
 import { save, store } from '../ui/save';
 import { MatchMode } from './matchMode';
@@ -63,6 +64,7 @@ export function showHome(stage: Stage): void {
     ),
   );
   const home = () => showHome(stage);
+  const quick = () => playSession(stage, new LocalSession(difficulty, 180, parseTactics(save.tactics)), home);
   showScreen(
     h(
       'div',
@@ -70,6 +72,15 @@ export function showHome(stage: Stage): void {
       h(
         'div',
         { class: 'menu-top' },
+        h(
+          'button',
+          {
+            class: `btn ghost train-btn${save.trained ? '' : ' new'}`,
+            id: 'training',
+            onclick: go(() => startTraining(stage, playSession, home, quick)),
+          },
+          save.trained ? 'Training' : 'New here? Learn to play',
+        ),
         h('button', { class: 'text-btn', id: 'how-to', onclick: go(() => showHowTo(stage)) }, 'How to play'),
         soundButton(),
       ),
@@ -103,7 +114,7 @@ export function showHome(stage: Stage): void {
               {
                 class: 'btn alt',
                 id: 'play-cpu',
-                onclick: go(() => playSession(stage, new LocalSession(difficulty, 180, parseTactics(save.tactics)), home)),
+                onclick: go(quick),
               },
               'Play the computer',
             ),
@@ -154,6 +165,10 @@ const HOW_TO: [string, string][] = [
     'Touch the man on the ball to win it. Hold CHASE (PASS) to hunt it down, tap SWITCH (SHOOT) to change player. TACKLE (LONG) is a sliding tackle: close enough and the ball is yours, miss and you are left on the ground. A red glow means a lunge is coming at you. When they shoot, push the stick toward the ball and tap to dive.',
   ],
   [
+    'Fouls',
+    'A tackle from behind, started too far off to reach the ball, is a foul: a free kick, or a penalty in the box. Close to him, or from the side or the front, it never is. TACKLE turns red when it would be one. At a free kick, bend it round the wall or lift it over.',
+  ],
+  [
     'Tactics',
     'Mix a general style with an attack plan and a defence plan, and add as many Advanced extras as you like. Tap the plan at the top left to change it mid-match. SHOOT while your pass is on its way for a first-time shot.',
   ],
@@ -193,6 +208,22 @@ function showHowTo(stage: Stage): void {
         ),
         h('h2', {}, 'How to play'),
         h('a', { class: 'text-btn', id: 'privacy', href: PRIVACY_URL, target: '_blank' }, 'Privacy'),
+      ),
+      h(
+        'button',
+        {
+          class: 'btn',
+          id: 'training',
+          onclick: go(() =>
+            startTraining(
+              stage,
+              playSession,
+              () => showHome(stage),
+              () => playSession(stage, new LocalSession(1, 180, parseTactics(save.tactics)), () => showHome(stage)),
+            ),
+          ),
+        },
+        'Try every button in training',
       ),
       h('div', { class: 'howto' }, ...HOW_TO.map(([t, p]) => h('div', {}, h('b', {}, t), h('p', {}, p)))),
     ),

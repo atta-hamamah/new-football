@@ -13,7 +13,7 @@ import { h } from '../ui/dom';
 import { type Pt, readSwipe, type Swipe } from './swipe';
 import { type Input, NO_INPUT, SPRINT_AT } from './types';
 
-const STICK_R = 60;
+export const STICK_R = 60;
 
 type Action = 'pass' | 'shoot' | 'long' | 'through';
 
@@ -73,8 +73,13 @@ export class Controls {
   private readonly trail = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   /** Buttons tapped since the last read: a tap that comes and goes between two frames still counts. */
   private readonly tapped = new Set<Action | 'fever'>();
+  private readonly hint: HTMLElement;
+  /** The buttons as discs on the page, looked up again every second. */
+  private discs: { el: HTMLElement; x: number; y: number; r: number }[] = [];
+  private tick = 0;
   private readonly diveHint: HTMLElement;
   private readonly kickHint: HTMLElement;
+  private kickText = '';
   private stickId: number | null = null;
   private stickOrigin = { x: 0, y: 0 };
   /** Joystick in screen space (x right, y down), magnitude 0..1. */
@@ -106,6 +111,7 @@ export class Controls {
     this.kickHint = h('div', { class: 'kick-hint hidden' }, 'Tap PASS to kick off');
     const zone = h('div', { class: 'stick-zone' });
     const hint = h('div', { class: 'stick-hint' }, 'MOVE');
+    this.hint = hint;
     this.el = h(
       'div',
       { class: 'controls' },
@@ -185,6 +191,35 @@ export class Controls {
     this.trail.innerHTML = `<polyline points="${this.path.map((p) => `${p.x.toFixed(0)},${p.y.toFixed(0)}`).join(' ')}"/>`;
   }
 
+  /** Where the stick is, or was last: its centre, on the page. */
+  get stickAt(): Pt {
+    if (this.stickId !== null || this.stickOrigin.x) return this.stickOrigin;
+    const r = this.hint.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+
+  /** The buttons' own box, on the page. */
+  get buttonsAt(): DOMRect {
+    return this.buttons.shoot.parentElement!.getBoundingClientRect();
+  }
+
+  /** Whatever has a player or the ball under it (points on the page) goes see-through until he is out again. */
+  seeThrough(points: readonly Pt[]): void {
+    if (this.tick++ % 60 === 0)
+      this.discs = [...Object.values(this.buttons), this.fever].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { el, x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 };
+      });
+    const stick = { el: this.base, ...this.stickAt, r: STICK_R };
+    for (const d of [...this.discs, stick]) {
+      const on = d.el.classList.contains('see');
+      // A little wider to let go than to start, so it doesn't flicker.
+      const near = d.r + (on ? 14 : 4);
+      const under = points.some((p) => Math.hypot(p.x - d.x, p.y - d.y) < near);
+      if (under !== on) d.el.classList.toggle('see', under);
+    }
+  }
+
   destroy(): void {
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('keyup', this.onKeyUp);
@@ -231,15 +266,19 @@ export class Controls {
     this.buttons.through.classList.toggle('hot', on);
   }
 
-  /** The TACKLE button: glows when a slide would get there, fades while he is still getting up from the last one. */
-  setTackle(on: boolean, down: boolean): void {
-    this.buttons.long.classList.toggle('reach', on && !down);
+  /** The TACKLE button: glows when a slide would get there, red when it would be through the back of him (a foul), fades while he is still getting up from the last one. */
+  setTackle(on: boolean, down: boolean, foul = false): void {
+    this.buttons.long.classList.toggle('reach', on && !down && !foul);
+    this.buttons.long.classList.toggle('foul', on && !down && foul);
     this.buttons.long.classList.toggle('resting', down);
   }
 
-  /** Shows "tap PASS to kick off" while it's my kickoff. */
-  setKickoff(on: boolean): void {
-    this.kickHint.classList.toggle('hidden', !on);
+  /** A line on what to do while it is my kick-off or free kick ('' = nothing). */
+  setKick(text: string): void {
+    if (text === this.kickText) return;
+    this.kickText = text;
+    if (text) this.kickHint.textContent = text;
+    this.kickHint.classList.toggle('hidden', !text);
   }
 
   private onDown(e: PointerEvent): void {

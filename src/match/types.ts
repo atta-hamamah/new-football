@@ -21,7 +21,8 @@ export const TICK_HZ = 60;
 export const DT = 1 / TICK_HZ;
 
 export type Team = 0 | 1;
-export type MatchState = 'kickoff' | 'play' | 'duel' | 'goal' | 'ended' | 'shootout';
+/** 'freekick': from the whistle for a foul until the ball is played again. 'penalty': one for a foul in the box. */
+export type MatchState = 'kickoff' | 'play' | 'duel' | 'goal' | 'ended' | 'shootout' | 'freekick' | 'penalty';
 export type ShotArea = 'own' | 'long' | 'danger' | 'impossible';
 
 export interface Player {
@@ -158,6 +159,7 @@ export type MatchEvent =
   | { type: 'lunge'; by: number }
   | { type: 'fever'; team: Team }
   | { type: 'call'; by: number; kind: CallKind }
+  | { type: 'foul'; by: number; on: number; penalty: boolean }
   | { type: 'bounce' };
 
 /** Goal y for the goal a team attacks. */

@@ -4,10 +4,10 @@
 import { Rng } from '../core/rng';
 import { type Zone, ZONES } from '../duel/goal';
 import { Shootout } from '../shootout/shootout';
-import { type AiMove, aiThink, type Brain, newBrain, newPlan, onPass, type RunKind, type TeamPlan } from './ai';
+import { type AiMove, aiThink, bestPass, type Brain, newBrain, newPlan, onPass, type RunKind, type TeamPlan } from './ai';
 import { Fever, FEVER_SPEED } from './fever';
 import { pastLine, runLine } from './line';
-import { lobTime, passTargetFor, throughBallFor } from './passing';
+import { lobTime, offstage, passTargetFor, throughBallFor } from './passing';
 import { alongBend, MAX_BEND, postOf, postX, swipeIn } from './swipe';
 import { ATTACK_IDS, ATTACKS, DEFAULT_TACTICS, DEFENCE_IDS, EXTRA_IDS, type TeamTactics } from './tactics';
 import {
@@ -134,6 +134,27 @@ const CHASE_NEAR = 6;
 const BLOCK_WIDTH = 0.62;
 const BLOCK_NEAR = 0.9;
 const BLOCK_FAR = 6;
+/** A free kick: how far off they have to stay (m), the wall being right there, and a shot is stopped by it. */
+const TEN_YARDS = 7;
+const WALL_RANGE = 29;
+const WALL_GAP = 1.15;
+const WALL_WIDTH = 0.5;
+/** Seconds: everybody stops for the whistle; then nobody plays it for a moment; and the most a human gets. */
+const FOUL_STOP = 1.2;
+const FREE_WAIT = 0.6;
+const FREE_LIMIT = 12;
+/** Hit high and no harder than this, the ball goes over the wall. */
+const LIFT = 0.86;
+/**
+ * A foul needs a tackle that starts behind the man (cosine to the way he faces: within 55 degrees of his
+ * back), from further off than this (m). Any closer and he is near enough to play the ball: fair.
+ */
+const BACK = -0.57;
+const FAR_OFF = 1.8;
+/** And he is still behind him when he gets there (within 63 degrees). */
+const STILL_BEHIND = -0.45;
+/** This near the ball (m) the tackler has got to it: hard, but fair. */
+const GOT_BALL = 1.6;
 /** Seconds of celebration after a goal. */
 const CELEBRATE = 3.4;
 /** Seconds after the whistle before an idle human's kickoff is taken for them. */
@@ -147,8 +168,33 @@ export interface MatchConfig {
   seed: number;
   /** How fast the computer's players are against the usual at that difficulty (1). */
   pace?: number;
+  /** Tackles from behind that miss the ball are fouls (left out = yes). */
+  fouls?: boolean;
   /** What the computer plays when it isn't chasing or protecting a result. Left out, it picks for itself. */
   plays?: TeamTactics;
+}
+
+/** A foul, from the whistle until the free kick (or the penalty) is taken. */
+export interface FreeKick {
+  team: Team;
+  taker: number;
+  x: number;
+  y: number;
+  penalty: boolean;
+  /** Everybody is in position: it can be taken. */
+  placed: boolean;
+  wall: { i: number; x: number; y: number }[];
+}
+
+type Facing = { x: number; y: number; fx: number; fy: number };
+
+/** Where `p` is round `o`: 1 right in front of him, -1 straight behind. */
+const round = (p: { x: number; y: number }, o: Facing): number =>
+  ((p.x - o.x) * o.fx + (p.y - o.y) * o.fy) / (Math.hypot(p.x - o.x, p.y - o.y) || 1);
+
+/** Whether a tackle by `p` on `o` that starts now is a foul if it gets the man and not the ball: behind him, and not close. */
+export function foulFrom(p: { x: number; y: number }, o: Facing): boolean {
+  return Math.hypot(p.x - o.x, p.y - o.y) > FAR_OFF && round(p, o) < BACK;
 }
 
 export interface Human {
@@ -246,6 +292,7 @@ export class MatchSim {
   readonly fever = new Fever((team) => (this.teamHasHuman(team) ? 1 : [0.6, 0.85, 1.05][this.cfg.difficulty]));
   /** Level at full time: decided on penalties. */
   shootout: Shootout | null = null;
+  freeKick: FreeKick | null = null;
   /** Who scored last, for the celebration. */
   lastGoal: { team: Team; by: number } | null = null;
   /** Per-player seconds left of a cut, and until the next one. */
@@ -257,6 +304,10 @@ export class MatchSim {
   private readonly cutCd: number[] = [];
   /** Computer players' legs, 1 = fresh: sprinting tires them, easing off brings them back (see tire). */
   readonly legs: number[] = [];
+  /** Whose tackle, now going in, started from where it is a foul (see foulFrom). */
+  private readonly reckless: boolean[] = [];
+  /** Training: these stand where they are put, whatever happens. */
+  readonly statues = new Set<number>();
   /** Metres run with the ball at the feet: gives the dribble its touches. */
   private stride = 0;
   /** How long the goalkeeper has been holding the ball. */
@@ -396,6 +447,7 @@ export class MatchSim {
     this.state = 'kickoff';
     this.stateT = 0;
     this.duel = null;
+    this.freeKick = null;
     this.keeperHold = 0;
     this.kickoffWhistle = false;
     this.lastPasser = -1;
@@ -458,6 +510,28 @@ export class MatchSim {
     this.assignControl(true);
   }
 
+  /**
+   * Training: everybody to these places ([player, x, y, facing (+1 = up the pitch, -1 = down)]) and still, the ball at
+   * the feet of `owner` (-1: lying at `ball`), and play on from here.
+   */
+  arrange(spots: readonly (readonly [number, number, number, number?])[], owner: number, ball?: { x: number; y: number }): void {
+    this.setupKickoff(0);
+    this.shootout = null;
+    for (const [i, x, y, face] of spots)
+      Object.assign(this.players[i], { x, y, vx: 0, vy: 0, fx: 0, fy: face ?? (this.teamOf(i) === 0 ? 1 : -1) });
+    const o = owner >= 0 ? this.players[owner] : null;
+    for (const p of this.players) p.protect = 0;
+    Object.assign(this.ball, {
+      owner,
+      lastTouch: owner,
+      x: o ? o.x + o.fx * 0.9 : (ball?.x ?? 0),
+      y: o ? o.y + o.fy * 0.9 : (ball?.y ?? 0),
+    });
+    this.state = 'play';
+    this.noPickup.fill(0);
+    this.assignControl(true);
+  }
+
   // --- control assignment ------------------------------------------------------------------------
 
   /** Gives each human the most useful player: the ball carrier, the pass receiver, or the one nearest the ball. */
@@ -468,6 +542,12 @@ export class MatchSim {
       this.setControl(h, want);
       taken.add(want);
     }
+  }
+
+  /** Training: this human plays that man, for now. */
+  takeOver(h: Human, i: number): void {
+    this.setControl(h, i);
+    h.lockSwitch = 1e6;
   }
 
   private setControl(h: Human, want: number): void {
@@ -517,7 +597,8 @@ export class MatchSim {
     const taken = new Set<number>();
     for (const o of this.humans.values()) if (o !== h && o.controlled >= 0) taken.add(o.controlled);
     const mates: number[] = [];
-    for (let j = h.team * PLAYERS_PER_TEAM + 1; j < (h.team + 1) * PLAYERS_PER_TEAM; j++) if (!taken.has(j)) mates.push(j);
+    for (let j = h.team * PLAYERS_PER_TEAM + 1; j < (h.team + 1) * PLAYERS_PER_TEAM; j++)
+      if (!taken.has(j) && !offstage(this.players[j])) mates.push(j);
     const dist = (j: number) => Math.hypot(this.players[j].x - b.x, this.players[j].y - b.y);
     mates.sort((a, c) => dist(a) - dist(c));
     const next = mates[0] === h.controlled && mates.length > 1 ? mates[1] : mates[0];
@@ -582,6 +663,7 @@ export class MatchSim {
    */
   pass(i: number, dx: number, dy: number, forceTarget = -1, lofted = false): void {
     const target = forceTarget >= 0 ? forceTarget : passTargetFor(this.players, i, dx, dy, lofted);
+    if (target < 0) return;
     const q = this.players[target];
     const b = this.ball;
     // Speed and flight time for a given distance.
@@ -677,6 +759,7 @@ export class MatchSim {
     const p = this.players[i];
     const b = this.ball;
     if (
+      this.state !== 'play' ||
       b.flying ||
       this.possession() === p.team ||
       (b.owner < 0 && b.passTarget < 0 && b.lastTouch >= 0 && this.teamOf(b.lastTouch) === p.team)
@@ -692,8 +775,15 @@ export class MatchSim {
     const d = Math.hypot(dx, dy) || 1;
     this.slideDir[i] = { x: dx / d, y: dy / d };
     this.slideT[i] = SLIDE_TIME;
+    this.goesIn(i);
     this.emit({ type: 'lunge', by: i });
     return true;
+  }
+
+  /** A slide or a lunge starts: from here it is decided whether it can be a foul. */
+  goesIn(i: number): void {
+    const o = this.ball.owner;
+    this.reckless[i] = o >= 0 && foulFrom(this.players[i], this.players[o]);
   }
 
   /** How much further than usual a player reaches for the ball: a leg out, sliding or chasing it down. */
@@ -769,9 +859,13 @@ export class MatchSim {
    * The defender a shot at this side of the goal would hit, or -1: one standing in its path, close in front.
    * Nobody gets in the way of a fireball, or of a shot from the six-yard box.
    */
-  blocker(i: number, col: -1 | 0 | 1, power = 0.7, bend = 0): number {
+  blocker(i: number, col: -1 | 0 | 1, power = 0.7, bend = 0, high = false): number {
     const p = this.players[i];
-    if (power >= FIREBALL || shotArea(p.team, p.x, p.y) === 'impossible') return -1;
+    // From a free kick there is no way through the wall, however hard: round it, or over it.
+    const free = this.freeKick !== null;
+    if (free ? high && power < LIFT : power >= FIREBALL || shotArea(p.team, p.x, p.y) === 'impossible') return -1;
+    const far = free ? TEN_YARDS + 1.2 : BLOCK_FAR;
+    const width = free ? WALL_WIDTH : BLOCK_WIDTH;
     const b = this.ball;
     const dx = postX(col) - b.x;
     const dy = attackGoalY(p.team) - b.y;
@@ -779,22 +873,22 @@ export class MatchSim {
     if (bend) {
       // Along the curve: a bent shot goes round the man in front, if it bends enough.
       const t = { x: b.x + dx, y: b.y + dy };
-      for (let s = BLOCK_NEAR; s < Math.min(BLOCK_FAR, d); s += 0.3) {
+      for (let s = BLOCK_NEAR; s < Math.min(far, d); s += 0.3) {
         const at = alongBend(b, t, bend, s / d);
         const j = this.players.findIndex(
-          (e) => e.team !== p.team && e.role !== 0 && e.stun <= 0 && Math.hypot(e.x - at.x, e.y - at.y) < BLOCK_WIDTH,
+          (e) => e.team !== p.team && e.role !== 0 && e.stun <= 0 && Math.hypot(e.x - at.x, e.y - at.y) < width,
         );
         if (j >= 0) return j;
       }
       return -1;
     }
     let hit = -1;
-    let first: number = BLOCK_FAR;
+    let first: number = far;
     this.players.forEach((e, j) => {
       if (e.team === p.team || e.role === 0 || e.stun > 0) return;
       const along = ((e.x - b.x) * dx + (e.y - b.y) * dy) / d;
       if (along < BLOCK_NEAR || along > first) return;
-      if (Math.abs((e.x - b.x) * dy - (e.y - b.y) * dx) / d < BLOCK_WIDTH) [first, hit] = [along, j];
+      if (Math.abs((e.x - b.x) * dy - (e.y - b.y) * dx) / d < width) [first, hit] = [along, j];
     });
     return hit;
   }
@@ -824,7 +918,7 @@ export class MatchSim {
     this.runner = -1;
     // In fever every shot is a fireball.
     if (this.fever.on(p.team)) power = 1;
-    const blocked = this.blocker(i, col, power, bend);
+    const blocked = this.blocker(i, col, power, bend, high);
     if (blocked >= 0) {
       this.blockShot(i, blocked);
       return true;
@@ -922,6 +1016,13 @@ export class MatchSim {
           else this.setupKickoff(this.kickoffTeam);
         }
         break;
+      case 'freekick':
+        this.stepFreeKick(inputs);
+        break;
+      case 'penalty':
+        this.shootout!.step(inputs, (slot) => (inputs.get(slot)?.shoot ?? false) && !this.humans.get(slot)?.prev.shoot);
+        if (this.shootout!.done) this.afterPenalty();
+        break;
       case 'shootout':
         this.shootout!.step(inputs, (slot) => (inputs.get(slot)?.shoot ?? false) && !this.humans.get(slot)?.prev.shoot);
         if (this.shootout!.done) this.state = 'ended';
@@ -956,10 +1057,197 @@ export class MatchSim {
       this.state = 'ended';
       return;
     }
-    const slots = (team: Team) => [...this.humans.values()].filter((h) => h.team === team).map((h) => h.slot);
-    this.shootout = new Shootout(this.rng, this.cfg.difficulty, (team) => slots(team).sort((a, b) => a - b));
+    this.shootout = new Shootout(this.rng, this.cfg.difficulty, (team) => this.slotsOf(team));
     this.state = 'shootout';
     this.stateT = 0;
+  }
+
+  /** A team's human slots, in order. */
+  private slotsOf(team: Team): number[] {
+    return [...this.humans.values()]
+      .filter((h) => h.team === team)
+      .map((h) => h.slot)
+      .sort((a, b) => a - b);
+  }
+
+  // --- fouls ---------------------------------------------------------------------------------------
+
+  /** Player `by` has gone through the back of `on`: a free kick where he was, or a penalty in the box. */
+  foul(by: number, on: number): void {
+    const o = this.players[on];
+    const area = shotArea(o.team, o.x, o.y);
+    this.whistleFor(o.team, on, o.x, o.y, area === 'danger' || area === 'impossible');
+    this.slideT[by] = 0;
+    this.brain[by].lunge = 0;
+    this.emit({ type: 'foul', by, on, penalty: this.freeKick!.penalty });
+  }
+
+  /** Stops the match for a free kick (or a penalty) to `team`, taken by `taker`. */
+  whistleFor(team: Team, taker: number, x: number, y: number, penalty: boolean): void {
+    this.freeKick = {
+      team,
+      taker,
+      x: Math.max(-HALF_W + 1.5, Math.min(HALF_W - 1.5, x)),
+      y: Math.max(-HALF_L + 2, Math.min(HALF_L - 2, y)),
+      penalty,
+      placed: false,
+      wall: [],
+    };
+    this.state = 'freekick';
+    this.stateT = 0;
+    this.passTo = null;
+    this.flight = null;
+    this.runner = -1;
+    Object.assign(this.ball, { owner: taker, lastTouch: taker, passTarget: -1, vx: 0, vy: 0, z: 0, vz: 0, flying: false });
+    this.emit({ type: 'whistle', long: false });
+  }
+
+  private stepFreeKick(inputs: ReadonlyMap<number, Input>): void {
+    const f = this.freeKick!;
+    if (!f.placed) {
+      // The whistle: everybody pulls up where he is.
+      for (const p of this.players) {
+        if (offstage(p)) continue;
+        p.vx *= 0.86;
+        p.vy *= 0.86;
+        p.x = Math.max(-HALF_W + PLAYER_R, Math.min(HALF_W - PLAYER_R, p.x + p.vx * DT));
+        p.y = Math.max(-HALF_L + PLAYER_R, Math.min(HALF_L - PLAYER_R, p.y + p.vy * DT));
+      }
+      if (this.stateT < FOUL_STOP) return;
+      if (f.penalty) this.startPenalty(f.team);
+      else this.placeFreeKick();
+      return;
+    }
+    const taker = this.players[f.taker];
+    const human = taker.human >= 0;
+    if (this.stateT > FREE_WAIT && this.stateT - DT <= FREE_WAIT) this.emit({ type: 'whistle', long: false });
+    if (this.stateT > FREE_WAIT) {
+      if (human) this.handleHumanActions(inputs);
+      if (this.ball.owner === f.taker && this.stateT > (human ? FREE_LIMIT : 1.7)) this.computerFreeKick(f, !human);
+    }
+    if (this.state !== 'freekick' || this.ball.owner !== f.taker) {
+      // Played: the wall is just defenders again.
+      this.freeKick = null;
+      if (this.state === 'freekick') {
+        this.state = 'play';
+        this.stateT = 0;
+      }
+      this.noPickup[f.taker] = Math.max(this.noPickup[f.taker], 0.4);
+      return;
+    }
+    const at = { x: taker.x, y: taker.y, fx: taker.fx, fy: taker.fy };
+    this.movePlayers(inputs, false);
+    Object.assign(taker, at, { vx: 0, vy: 0, protect: 1, stun: 0 });
+    for (const w of f.wall) Object.assign(this.players[w.i], { x: w.x, y: w.y, vx: 0, vy: 0 });
+    // Nobody of theirs comes near.
+    for (const p of this.players) {
+      if (p.team === f.team || p.role === 0) continue;
+      const d = Math.hypot(p.x - f.x, p.y - f.y) || 1;
+      if (d >= TEN_YARDS) continue;
+      p.x = f.x + ((p.x - f.x) / d) * TEN_YARDS;
+      p.y = f.y + ((p.y - f.y) / d) * TEN_YARDS;
+    }
+  }
+
+  /** The ball on the spot, the taker behind it, the others back; and a wall if it is near enough to shoot. */
+  private placeFreeKick(): void {
+    const f = this.freeKick!;
+    f.placed = true;
+    this.stateT = 0;
+    const goalY = attackGoalY(f.team);
+    const far = Math.hypot(f.x, goalY - f.y) || 1;
+    const gx = -f.x / far;
+    const gy = (goalY - f.y) / far;
+    this.slideT.fill(0);
+    this.down.fill(0);
+    this.noPickup.fill(0);
+    for (const h of this.humans.values()) Object.assign(h, { charge: -1, aim: null, strike: null, slide: 0, passHold: -1 });
+    for (const [i, p] of this.players.entries()) {
+      Object.assign(p, { vx: 0, vy: 0, stun: 0, tackleCd: 0, protect: 0, sprinting: false });
+      if (p.role === 0 || i === f.taker) continue;
+      const near = p.team === f.team ? 4.5 : TEN_YARDS + 0.5;
+      const d = Math.hypot(p.x - f.x, p.y - f.y);
+      if (d >= near) continue;
+      // Straight back from it, towards their own goal if they are standing right on it.
+      const [ux, uy] = d > 0.3 ? [(p.x - f.x) / d, (p.y - f.y) / d] : p.team === f.team ? [-gx, -gy] : [gx, gy];
+      p.x = Math.max(-HALF_W + 1, Math.min(HALF_W - 1, f.x + ux * near));
+      p.y = Math.max(-HALF_L + 1, Math.min(HALF_L - 1, f.y + uy * near));
+    }
+    const t = this.players[f.taker];
+    Object.assign(t, { x: f.x - gx * 0.9, y: f.y - gy * 0.9, fx: gx, fy: gy, protect: 1 });
+    Object.assign(this.ball, { x: f.x, y: f.y, vx: 0, vy: 0, owner: f.taker, lastTouch: f.taker });
+    if (far < WALL_RANGE) {
+      const n = far < 21 ? 3 : 2;
+      const wx = f.x + gx * TEN_YARDS;
+      const wy = f.y + gy * TEN_YARDS;
+      const men = this.players
+        .map((p, i) => ({ i, d: Math.hypot(p.x - wx, p.y - wy), ok: p.team !== f.team && p.role !== 0 && p.human < 0 }))
+        .filter((m) => m.ok)
+        .sort((a, b) => a.d - b.d)
+        .slice(0, n);
+      f.wall = men.map(({ i }, k) => {
+        const off = (k - (men.length - 1) / 2) * WALL_GAP;
+        return { i, x: wx - gy * off, y: wy + gx * off };
+      });
+      for (const w of f.wall) Object.assign(this.players[w.i], { x: w.x, y: w.y, fx: -gx, fy: -gy });
+    }
+    for (const plan of this.plans) plan.tick = -1e6;
+    this.assignControl(true);
+  }
+
+  /** The computer takes it: at goal, round the wall or over it, if it is near enough; or else to a teammate. */
+  private computerFreeKick(f: FreeKick, shoot: boolean): void {
+    const far = Math.hypot(f.x, attackGoalY(f.team) - f.y);
+    if (shoot && far < WALL_RANGE - 2 && this.rng.chance(0.75)) {
+      const ways = ([-1, 1] as const).flatMap((col) => [
+        ...[MAX_BEND, -MAX_BEND].map((bend) => ({ col, bend, high: this.rng.chance(0.5), power: 0.6 + this.rng.next() * 0.3 })),
+        { col, bend: 0, high: true, power: 0.6 + this.rng.next() * 0.2 },
+      ]);
+      const on = ways.filter((w) => this.blocker(f.taker, w.col, w.power, w.bend, w.high) < 0);
+      // Now and then he just hits the wall.
+      const w = this.rng.chance(0.12) || !on.length ? ways[this.rng.int(0, ways.length - 1)] : on[this.rng.int(0, on.length - 1)];
+      if (this.shoot(f.taker, w.col, w.high, w.power, w.bend)) return;
+    }
+    const to = bestPass(this, f.taker);
+    this.pass(f.taker, 0, 0, to.j, to.j >= 0 && to.lofted);
+    this.assignControl(true);
+  }
+
+  /** The one penalty for a foul in the box. */
+  startPenalty(team: Team): void {
+    this.freeKick = null;
+    this.shootout = new Shootout(this.rng, this.cfg.difficulty, (t) => this.slotsOf(t), team);
+    this.state = 'penalty';
+    this.stateT = 0;
+  }
+
+  /** In: a goal, and a kick-off. Not in: the keeper has the ball, and on it goes. */
+  private afterPenalty(): void {
+    const { team, scored } = this.shootout!.rules.kicks[0];
+    this.shootout = null;
+    if (scored) {
+      this.score[team]++;
+      this.fever.goal(team);
+      this.setupKickoff((1 - team) as Team);
+      return;
+    }
+    const k = this.keeperOf((1 - team) as Team);
+    Object.assign(this.players[k], { x: 0, y: attackGoalY(team) * (1 - 1.5 / HALF_L), vx: 0, vy: 0, fx: 0, fy: team === 0 ? -1 : 1 });
+    Object.assign(this.ball, { owner: k, lastTouch: k, passTarget: -1, vx: 0, vy: 0, z: 0, vz: 0, flying: false });
+    this.players[k].protect = 1;
+    this.keeperHold = 0;
+    this.state = 'play';
+    this.stateT = 0;
+    this.stickBall();
+    this.assignControl(true);
+  }
+
+  /** Whether `i`, sliding or lunging and touching the man on the ball, has gone through the back of him without getting the ball. */
+  private isFoul(i: number, o: number): boolean {
+    if (this.cfg.fouls === false || this.players[o].role === 0) return false;
+    if (this.slideT[i] <= 0 && this.brain[i].lunge <= 0) return false;
+    const p = this.players[i];
+    return this.reckless[i] && round(p, this.players[o]) < STILL_BEHIND && Math.hypot(this.ball.x - p.x, this.ball.y - p.y) > GOT_BALL;
   }
 
   /** After the whistle: the taker must pass. The computer does it at once; an idle human gets it done for them. */
@@ -1098,7 +1386,9 @@ export class MatchSim {
       let dvy = 0;
       let burst = false;
       let look: AiMove['look'];
-      if (this.slideT[i] > 0) {
+      if (this.statues.has(i)) {
+        p.stun = 0;
+      } else if (this.slideT[i] > 0) {
         // Mid-slide: nothing to be done about it now. It slows as it goes.
         const k = this.slideT[i] / SLIDE_TIME;
         const v = SLIDE_SLOW + (SLIDE_FAST - SLIDE_SLOW) * k;
@@ -1253,6 +1543,8 @@ export class MatchSim {
         p.fx = p.vx / sp;
         p.fy = p.vy / sp;
       }
+      // (Those who are not in the exercise at all stand off the pitch.)
+      if (this.statues.has(i)) continue;
       const lim = p.role === 0 ? HALF_L - 0.3 : HALF_L - PLAYER_R;
       p.x = Math.max(-HALF_W + PLAYER_R, Math.min(HALF_W - PLAYER_R, p.x));
       p.y = Math.max(-lim, Math.min(lim, p.y));
@@ -1327,6 +1619,8 @@ export class MatchSim {
     const k = far > 3 ? 1 : 0.4;
     b.x += p.vx * DT + (tx - p.vx * DT - b.x) * k;
     b.y += p.vy * DT + (ty - p.vy * DT - b.y) * k;
+    b.x = Math.max(-HALF_W + 0.25, Math.min(HALF_W - 0.25, b.x));
+    b.y = Math.max(-HALF_L + 0.25, Math.min(HALF_L - 0.25, b.y));
     b.vx = p.vx;
     b.vy = p.vy;
     b.z = 0;
@@ -1559,6 +1853,10 @@ export class MatchSim {
         // Still leaning on the carrier: the wait doesn't run out until they step away.
         if (touching) p.tackleCd = Math.max(p.tackleCd, DT * 2);
         continue;
+      }
+      if (touching && this.isFoul(i, o)) {
+        this.foul(i, o);
+        return;
       }
       if (touching && !(this.slideT[i] > 0 ? slideOff : guarded)) {
         // A touch takes the ball. The loser just stops for a moment: no shove.

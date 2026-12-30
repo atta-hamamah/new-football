@@ -7,7 +7,7 @@ import { ShootoutScreen } from '../shootout/screen';
 import { haptic, sfx } from '../ui/audio';
 import { banner, h, hex, root } from '../ui/dom';
 import { save, store } from '../ui/save';
-import { Controls } from './controls';
+import { Controls, STICK_R } from './controls';
 import { KITS } from './kits';
 import { FEVER_TIME } from './fever';
 import { MatchStats } from './matchStats';
@@ -17,7 +17,7 @@ import type { Session } from './session';
 import { postOf, postX, swipeIn } from './swipe';
 import { ATTACKS, DEFENCES, EXTRA_IDS, EXTRAS, identityOf, namesOf, parseTactics, TACTICS, type TeamTactics } from './tactics';
 import { attackGoalY, type CallKind, FIREBALL, type Input, type MatchEvent, type Team } from './types';
-import { SLIDE_TIME } from './sim';
+import { foulFrom, SLIDE_TIME } from './sim';
 import type { PlayerView, ViewState } from './view';
 
 /** What is shouted over a player, and in which colour (null: nothing). */
@@ -83,6 +83,7 @@ export class MatchMode implements Scene {
   private introduced = false;
   private lastView: ViewState | null = null;
   private lastCharge = -1;
+  private frame = 0;
   private screenKey = '';
   private endShown = false;
   private lostShown = false;
@@ -184,6 +185,7 @@ export class MatchMode implements Scene {
       this.lastView = view;
     } else if (view) {
       this.scene.view = view;
+      this.scene.beacon = this.session.beacon ?? null;
       this.scene.passAim = this.aim(view, input);
       this.follow(view, events, paused ? 0 : dt);
       for (const e of events) this.onEvent(e, view);
@@ -196,11 +198,25 @@ export class MatchMode implements Scene {
       this.controls.setCharge(charge);
       const holder = view.ball.owner >= 0 ? view.players[view.ball.owner] : null;
       if (holder) this.controls.setDefending(holder.team !== this.session.myTeam);
-      this.controls.setTackle(!!mine && view.state === 'play' && slideReaches(mine, holder), !!mine?.down);
+      this.controls.setTackle(
+        !!mine && view.state === 'play' && slideReaches(mine, holder),
+        !!mine?.down,
+        !!mine && !!holder && foulFrom(mine, holder),
+      );
       this.showFever(view);
       this.controls.setRunner(!!mine && holder === mine && view.state === 'play' && this.runnerOn(view, input));
       const myKickoff = view.state === 'kickoff' && view.ball.owner >= 0 && view.players[view.ball.owner]?.human === this.session.mySlot;
-      this.controls.setKickoff(myKickoff);
+      const myFree = view.state === 'freekick' && holder === mine && !!mine && mine.team === this.session.myTeam;
+      const near = !!mine && Math.hypot(mine.x, attackGoalY(mine.team) - mine.y) < 28;
+      this.controls.setKick(
+        myKickoff
+          ? 'Tap PASS to kick off'
+          : myFree
+            ? near
+              ? 'Free kick: drag from SHOOT to bend it round the wall, or pass'
+              : 'Free kick: play it with any button'
+            : '',
+      );
       if (charge >= 0.999 && this.lastCharge < 0.999) {
         sfx.chargeFull();
         haptic(25);
@@ -208,6 +224,7 @@ export class MatchMode implements Scene {
       this.lastCharge = charge;
       this.renderHud(view);
       this.fitScreen();
+      this.uncover(view);
       if (view.state === 'ended' && !this.endShown) this.showEnd(view);
       if (view.state !== 'ended' && this.endShown) this.hideEnd();
       this.lastView = view;
@@ -230,9 +247,11 @@ export class MatchMode implements Scene {
         mySlot: this.session.mySlot,
         kits: this.kits,
         nameOf: (t) => this.nameOf(t),
+        score: v.score,
       });
       this.root.addChild(this.pens.scene.root);
-      void banner('PENALTIES', 'neutral', `It ends ${v.score[this.session.myTeam]} – ${v.score[1 - this.session.myTeam]}`, 1700);
+      if (!v.shootout.single)
+        void banner('PENALTIES', 'neutral', `It ends ${v.score[this.session.myTeam]} – ${v.score[1 - this.session.myTeam]}`, 1700);
     } else {
       this.hideEnd();
       this.pens?.destroy();
@@ -270,7 +289,7 @@ export class MatchMode implements Scene {
   /** Where the ball would go right now: PASS, or LONG / THROUGH while one of them is held. */
   private aim(v: ViewState, input: Input): PassAim | null {
     const from = v.ball.owner;
-    if (from < 0 || v.players[from].human !== this.session.mySlot || (v.state !== 'play' && v.state !== 'kickoff')) return null;
+    if (from < 0 || v.players[from].human !== this.session.mySlot || !['play', 'kickoff', 'freekick'].includes(v.state)) return null;
     const drag = swipeIn(input);
     // A curve drawn from SHOOT: the way the ball is going to go.
     if (input.shoot && drag && v.players[from].charge >= 0) {
@@ -285,7 +304,8 @@ export class MatchMode implements Scene {
       const t = throughBallFor(v.players, from, input.mx, input.my, (j) => v.players[j].running);
       return { from, to: t.to, kind: 'through', spot: t };
     }
-    return { from, to: passTargetFor(v.players, from, input.mx, input.my, input.long), kind: input.long ? 'long' : 'pass' };
+    const to = passTargetFor(v.players, from, input.mx, input.my, input.long);
+    return to < 0 ? null : { from, to, kind: input.long ? 'long' : 'pass' };
   }
 
   /** Counts the match, and reacts to how it is going: the crowd, passing moves, a change of tactics. */
@@ -350,6 +370,18 @@ export class MatchMode implements Scene {
           ours ? 'Every shot is a fireball' : 'Hold on!',
           600,
         );
+        break;
+      }
+      case 'foul': {
+        const ours = v.players[e.on].team === me;
+        this.noteT = 0;
+        sfx.tackle();
+        haptic(35);
+        this.scene.shake(e.penalty ? 10 : 6);
+        this.scene.impact(v.players[e.on].x, v.players[e.on].y);
+        this.scene.callout(e.by, 'FROM BEHIND!', 0xff4d6d);
+        if (e.penalty) void banner('PENALTY!', ours ? 'good' : 'bad', ours ? 'It is yours' : 'Get ready to save it', 1000);
+        else void banner('FOUL!', ours ? 'good' : 'bad', ours ? 'Free kick to you' : 'Tackle from behind: their free kick', 1000);
         break;
       }
       case 'lunge':
@@ -465,11 +497,40 @@ export class MatchMode implements Scene {
 
   /** Tells the scene which part of it is on screen and where the HUD ends (when the layout changes). */
   private fitScreen(): void {
+    this.watchClear();
     const key = `${this.stage.scale}:${this.stage.offsetX}:${this.stage.offsetY}`;
     if (key === this.screenKey) return;
     this.screenKey = key;
     const hudBottom = this.hud.getBoundingClientRect().bottom;
     this.scene.screen = { ...this.stage.visibleRect(), top: this.stage.toView(0, hudBottom).y };
+  }
+
+  /** Tells the camera what the controls and the bar at the top cover: now and then, for the stick goes where the thumb goes. */
+  private watchClear(): void {
+    if (this.frame++ % 15) return;
+    const stick = this.controls.stickAt;
+    const buttons = this.controls.buttonsAt;
+    // Not there during penalties.
+    if (!buttons.width) return;
+    const bar = Math.max(this.hud.getBoundingClientRect().bottom, document.getElementById('coach')?.getBoundingClientRect().bottom ?? 0);
+    const w = this.stage.app.screen.width;
+    const h = this.stage.app.screen.height;
+    const right = buttons.left - 12;
+    // A thumb put down near the middle can't push the play off the other side.
+    const left = Math.min(stick.x + STICK_R + 20, w * 0.4, right - 140);
+    const a = this.stage.toView(left, bar + 34);
+    const b = this.stage.toView(right, h - 24);
+    this.scene.padTop = this.stage.toView(0, buttons.top).y;
+    this.scene.clear = { left: a.x, top: a.y, right: b.x, bottom: b.y };
+  }
+
+  /** Buttons and stick go see-through over anybody they cover. */
+  private uncover(v: ViewState): void {
+    const at = (p: { x: number; y: number }) => {
+      const s = this.scene.onScreen(p.x, p.y);
+      return this.stage.toClient(s.x, s.y);
+    };
+    this.controls.seeThrough([...v.players.map(at), at(v.ball)]);
   }
 
   private renderHud(v: ViewState): void {
@@ -573,6 +634,11 @@ export class MatchMode implements Scene {
     this.endShown = false;
     this.endPanel?.remove();
     this.endPanel = null;
+  }
+
+  /** Leaves from outside: the training screen has its own way out. */
+  leave(): void {
+    this.quit();
   }
 
   private quit(): void {
