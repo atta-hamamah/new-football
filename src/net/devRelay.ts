@@ -114,7 +114,7 @@ class RelayClient implements ClientTransport {
       };
       ws.send(JSON.stringify({ op: 'join', id: game.address }));
     });
-    ws.onclose = (e) => this.onClose?.(e.reason || 'Disconnected');
+    ws.onclose = () => this.onClose?.('lost');
   }
 
   send(data: Uint8Array): void {

@@ -1,6 +1,7 @@
 // The training screen: a strip at the top that says what to do, over the real match screen, with the button it is
 // about lit up. What is taught, and whether it worked, is decided in lessons.ts and session.ts.
 
+import { t } from '../i18n';
 import type { MatchMode } from '../match/matchMode';
 import type { Session } from '../match/session';
 import type { Stage } from '../render/app';
@@ -33,7 +34,7 @@ export function startTraining(stage: Stage, play: Play, back: () => void, playMa
   const strip = h(
     'div',
     { class: 'coach glass', id: 'coach' },
-    h('button', { class: 'icon-btn', id: 'coach-quit', title: 'Leave training', onclick: () => leave(back) }, '✕'),
+    h('button', { class: 'icon-btn', id: 'coach-quit', title: t('coach.leave'), onclick: () => leave(back) }, '✕'),
     h('div', { class: 'coach-say' }, h('div', { class: 'coach-head' }, title, count, dots), text),
     h(
       'button',
@@ -45,7 +46,7 @@ export function startTraining(stage: Stage, play: Play, back: () => void, playMa
           session.start(session.progress.at + 1);
         },
       },
-      'Skip',
+      t('coach.skip'),
     ),
   );
   let end: HTMLElement | null = null;
@@ -64,17 +65,17 @@ export function startTraining(stage: Stage, play: Play, back: () => void, playMa
       'div',
       { class: 'panel end-panel', id: 'trained' },
       h('div', { class: 'end-icon' }, '🎓'),
-      h('p', {}, "YOU'RE READY!"),
-      h('span', { class: 'muted' }, 'That is every button. The rest is practice.'),
+      h('p', {}, t('coach.finished')),
+      h('span', { class: 'muted' }, t('coach.finishedText')),
       h(
         'div',
         { class: 'row' },
         h(
           'button',
           { class: 'btn ghost', id: 'train-again', onclick: () => leave(() => startTraining(stage, play, back, playMatch)) },
-          'Again',
+          t('coach.repeat'),
         ),
-        h('button', { class: 'btn', id: 'train-play', onclick: () => leave(playMatch) }, 'Play a match'),
+        h('button', { class: 'btn', id: 'train-play', onclick: () => leave(playMatch) }, t('coach.playMatch')),
       ),
     );
     root().appendChild(end);
@@ -84,11 +85,14 @@ export function startTraining(stage: Stage, play: Play, back: () => void, playMa
     for (const el of document.querySelectorAll('.coach-on')) el.classList.remove('coach-on');
     if (p.finished) return finish();
     const { lesson, said } = p;
-    title.textContent = lesson.title;
-    count.textContent = lesson.times > 1 ? `${p.done} of ${lesson.times}` : '';
+    title.textContent = t(`lessons.${lesson.id}.title`);
+    count.textContent = lesson.times > 1 ? t('coach.count', { n: p.done, total: lesson.times }) : '';
     dots.replaceChildren(...LESSONS.map((_, i) => h('span', { class: i < p.at ? 'did' : i === p.at ? 'now' : '' })));
-    text.textContent = said === 'done' ? (p.done >= lesson.times ? 'Well done!' : 'Yes! Once more.') : said ? said.wrong : lesson.text;
-    if (!said && keyboard && !lesson.drag) text.append(' ', h('kbd', {}, KEYS[lesson.point]));
+    text.textContent =
+      said === 'done'
+        ? t(p.done >= lesson.times ? 'coach.wellDone' : 'coach.onceMore')
+        : t(said ? said.wrong : `lessons.${lesson.id}.text`);
+    if (!said && keyboard && !lesson.drag) text.append(' ', h('kbd', { dir: 'ltr' }, KEYS[lesson.point]));
     strip.classList.toggle('good', said === 'done');
     strip.classList.toggle('bad', !!said && said !== 'done');
     if (said === 'done') {

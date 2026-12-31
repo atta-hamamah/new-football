@@ -34,6 +34,7 @@ export class LanClient implements Session {
   players: LobbyPlayer[] = [];
   hostName = '';
   started = false;
+  /** Why it is over, once it is (see farewell.ts). */
   lost?: string;
   onLobby?: (players: LobbyPlayer[]) => void;
   onStart?: () => void;
@@ -53,6 +54,8 @@ export class LanClient implements Session {
     this.frameAt = now();
     transport.onData = (d) => this.onData(d);
     transport.onClose = (reason) => {
+      // The host has said goodbye already, and then hung up.
+      if (this.lost) return;
       this.lost = reason;
       this.onBye?.(reason);
     };
@@ -115,8 +118,11 @@ export class LanClient implements Session {
         this.playout.hold(this.pausedBy.length > 0);
         break;
       case Msg.Bye:
-        this.lost = decodeJson<ByeMsg>(d).reason;
-        this.onBye?.(this.lost);
+        {
+          const m = decodeJson<ByeMsg>(d);
+          this.lost = m.code ?? m.reason;
+          this.onBye?.(this.lost);
+        }
         break;
       default:
         break;

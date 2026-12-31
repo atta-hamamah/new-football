@@ -1,0 +1,545 @@
+{
+  "nth": { "one": "{n}st", "two": "{n}nd", "few": "{n}rd", "other": "{n}th" },
+  "app": {
+    "rotate": "Turn your phone sideways to play",
+    "rotateTap": "or tap here"
+  },
+  "common": {
+    "back": "Back",
+    "continue": "Continue",
+    "done": "Done"
+  },
+  "home": {
+    "tagline": "7 v 7. Your team, your tactics.",
+    "training": "Training",
+    "trainingNew": "New here? Learn to play",
+    "howTo": "How to play",
+    "language": "Language",
+    "sound": "Sound",
+    "season": "Season",
+    "or": "or a quick match",
+    "easy": "Easy",
+    "normal": "Normal",
+    "hard": "Hard",
+    "playCpu": "Play the computer",
+    "host": "Host on Wi-Fi",
+    "join": "Join on Wi-Fi"
+  },
+  "howTo": {
+    "title": "How to play",
+    "privacy": "Privacy",
+    "train": "Try every button in training",
+    "season": {
+      "title": "Season",
+      "text": "Eight teams, seven matches. A win is 3 points, a win on penalties 2, a defeat on penalties 1. The top two go up a division, the last two go down. Win Division 1 for the big one."
+    },
+    "attack": {
+      "title": "Attack",
+      "text": "Left thumb runs, past the edge sprints. {controls.pass} goes to the teammate shown, {controls.through} into space for a runner, {controls.long} over the top. {controls.shoot}: hold for power, aim with the stick. Flick back against your run to cut past a man."
+    },
+    "hop": {
+      "title": "Hop over him",
+      "text": "When a defender dives in (the computer glows red first), flick the stick any way at the last moment: you hop over him with the ball and burst away. Too early or too late and he has it."
+    },
+    "thread": {
+      "title": "The thread",
+      "text": "Every short pass leaves a glowing thread between two players. Close a loop round an opponent, three quick passes in a triangle, and he is tied up: slow, and no tackles, for nearly two seconds. Dots show the pass that would close it. Lose the ball and the thread snaps. If it is you who is tied up, tap {controls.switch}."
+    },
+    "bend": {
+      "title": "Bend it",
+      "text": "Drag from {controls.shoot} and the shot curves, left or right, the way you drew it. Drag from {controls.long} for a long through ball that curves too."
+    },
+    "defend": {
+      "title": "Defend",
+      "text": "Touch the man on the ball to win it. Hold {controls.chase} ({controls.pass}) to hunt it down, tap {controls.switch} ({controls.shoot}) to change player. {controls.tackle} ({controls.long}) is a sliding tackle: close enough and the ball is yours, miss and you are left on the ground. A red glow means a lunge is coming at you. When they shoot, push the stick toward the ball and tap to dive."
+    },
+    "fouls": {
+      "title": "Fouls",
+      "text": "A tackle from behind, started too far off to reach the ball, is a foul: a free kick, or a penalty in the box. Close to him, or from the side or the front, it never is. {controls.tackle} turns red when it would be one. At a free kick, bend it round the wall or lift it over."
+    },
+    "tactics": {
+      "title": "Tactics",
+      "text": "Mix a general style with an attack plan and a defence plan, and add as many Advanced extras as you like. Tap the plan at the top left to change it mid-match. {controls.shoot} while your pass is on its way for a first-time shot."
+    },
+    "fever": {
+      "title": "Fever",
+      "text": "Passing moves, tackles, cuts and hops fill the flame. When it burns, tap it: six seconds of extra speed, and every shot is a fireball."
+    },
+    "penalties": {
+      "title": "Level at full time?",
+      "text": "Penalties: five each, then sudden death. Taking one: drag to aim, let go to shoot. In goal: watch his run-up and swipe to dive."
+    }
+  },
+  "controls": {
+    "pass": "PASS",
+    "shoot": "SHOOT",
+    "long": "LONG",
+    "through": "THROUGH",
+    "chase": "CHASE",
+    "switch": "SWITCH",
+    "tackle": "TACKLE",
+    "fever": "FEVER",
+    "move": "MOVE",
+    "diveTitle": "SAVE IT!",
+    "diveHint": "Push the stick toward the ball · tap to dive",
+    "kickOff": "Tap {controls.pass} to kick off",
+    "freeKickNear": "Free kick: drag from {controls.shoot} to bend it round the wall, or pass",
+    "freeKick": "Free kick: play it with any button"
+  },
+  "tactics": {
+    "yours": "Your tactics",
+    "title": "TACTICS",
+    "button": "Tactics",
+    "withBall": "With the ball",
+    "withoutBall": "Without the ball",
+    "more": "{name} +{n}",
+    "off": "Switched off.",
+    "layers": {
+      "style": { "name": "General", "hint": "how you move the ball" },
+      "attack": { "name": "Attack", "hint": "how you make chances" },
+      "defence": { "name": "Defence", "hint": "how you win it back" },
+      "extras": { "name": "Advanced", "hint": "as many as you like" }
+    },
+    "style": {
+      "balanced": {
+        "name": "Balanced",
+        "blurb": "5 and 6 keep the width, the 4 supports, the 7 picks the moment to run in behind."
+      },
+      "possession": {
+        "name": "Possession",
+        "blurb": "Short passes: everyone comes close to show for the ball, 2 and 3 push up."
+      },
+      "direct": {
+        "name": "Direct",
+        "blurb": "Through balls: 5, 6 and 7 sprint in behind, the 4 arrives late in the box."
+      }
+    },
+    "attack": {
+      "standard": {
+        "name": "Standard",
+        "blurb": "No special attack plan: the general style on its own."
+      },
+      "wings": {
+        "name": "Wing Play",
+        "blurb": "Wingers hug the line, 2 and 3 overlap, everyone else floods the box for the cross."
+      },
+      "onetwo": {
+        "name": "Give & Go",
+        "blurb": "Pass and sprint: the passer bursts past his man for the return, a third man runs beyond."
+      },
+      "fluid": {
+        "name": "False Nine",
+        "blurb": "The 7 drops off and drags his marker out; 5, 6 and the 4 dart into the hole he leaves."
+      },
+      "switch": {
+        "name": "Switch Play",
+        "blurb": "Crowd one side to draw them over. The far winger waits wide and alone for the long ball across."
+      },
+      "target": {
+        "name": "Target Man",
+        "blurb": "Go long to the 7: he wins it, holds it up, and 5, 6 and the 4 burst past him."
+      }
+    },
+    "defence": {
+      "standard": {
+        "name": "Standard",
+        "blurb": "No special defence plan: the general style on its own."
+      },
+      "press": {
+        "name": "High Press",
+        "blurb": "Hunt in packs and swarm the ball the moment it is lost. Leaves space behind, and tires legs."
+      },
+      "man": {
+        "name": "Man to Man",
+        "blurb": "Everyone has a shadow: tight on his own man wherever he runs. Lose your duel and he is away."
+      },
+      "block": {
+        "name": "Low Block",
+        "blurb": "Two tight lines in front of the box. Soak it up, then break at full speed."
+      },
+      "trap": {
+        "name": "Wing Trap",
+        "blurb": "Shut the middle and show them the wing. By the touchline the trap snaps: two or three on the ball."
+      },
+      "lanes": {
+        "name": "Cut Lanes",
+        "blurb": "Nobody dives in. Everyone stands in the passing lanes, reads the pass and steals it."
+      }
+    },
+    "extras": {
+      "break": {
+        "name": "Fast Break",
+        "blurb": "Win the ball and everybody sprints forward at once, with one more runner in behind."
+      },
+      "backs": {
+        "name": "Flying Backs",
+        "blurb": "2 and 3 storm up the wings to join every attack, the 4 stays home. Beware of the counter."
+      },
+      "swap": {
+        "name": "Swap Lanes",
+        "blurb": "The 7 keeps changing places with 5 and 6, so their defenders lose track of who is who."
+      },
+      "swarm": {
+        "name": "Swarm",
+        "blurb": "Lose the ball and everyone near it pounces to win it straight back. Tiring, and risky if they get out."
+      },
+      "line": {
+        "name": "High Line",
+        "blurb": "The defence pushes right up and squeezes the pitch. Big space behind them."
+      },
+      "sweeper": {
+        "name": "Sweeper Keeper",
+        "blurb": "The keeper comes far out to clean up balls in behind. Caught out there, he is slow to a shot."
+      }
+    },
+    "mix": {
+      "standard": {
+        "standard": "By the book",
+        "press": "All Over You",
+        "man": "Shadow Squad",
+        "block": "The Fortress",
+        "trap": "Dead End",
+        "lanes": "Pickpockets"
+      },
+      "wings": {
+        "standard": "Flying Wingers",
+        "press": "Storm the Flanks",
+        "man": "Wide & Tight",
+        "block": "Soak & Cross",
+        "trap": "Sideline Kings",
+        "lanes": "Catch & Cross"
+      },
+      "onetwo": {
+        "standard": "Quick Feet",
+        "press": "Total Football",
+        "man": "Dance & Duel",
+        "block": "Rope-a-Dope",
+        "trap": "Cat & Mouse",
+        "lanes": "Steal & Go"
+      },
+      "fluid": {
+        "standard": "Ghost Striker",
+        "press": "Heavy Metal",
+        "man": "Chaos Theory",
+        "block": "Smash & Grab",
+        "trap": "Smoke & Mirrors",
+        "lanes": "Phantom Thieves"
+      },
+      "switch": {
+        "standard": "Side to Side",
+        "press": "Tidal Wave",
+        "man": "Mirror Match",
+        "block": "Swing & Sting",
+        "trap": "Wide Awake",
+        "lanes": "Crossfire"
+      },
+      "target": {
+        "standard": "The Big Man",
+        "press": "Battering Ram",
+        "man": "Street Fight",
+        "block": "Route One",
+        "trap": "Iron Corridor",
+        "lanes": "Hook & Hold"
+      }
+    }
+  },
+  "pause": {
+    "title": "PAUSED",
+    "button": "Pause · tactics",
+    "quit": "Quit",
+    "resume": "Resume",
+    "theirs": "GAME PAUSED",
+    "by": "{who} opened the menu",
+    "and": "{a} and {b}",
+    "somebody": "A player"
+  },
+  "match": {
+    "you": "YOU",
+    "cpu": "CPU",
+    "away": "AWAY",
+    "player": "P{n}",
+    "plays": "{team} play {plan}",
+    "switches": "{team} switch to {plan}",
+    "noAttackPlan": "no attack plan",
+    "noDefencePlan": "no defence plan",
+    "without": "no {name}",
+    "more": "+{n} more",
+    "passes": { "one": "{n} pass", "other": "{n} passes" },
+    "end": "FT",
+    "feverReady": "Fever is ready: tap the flame!",
+    "feverTheirs": "Fever ready",
+    "goal": "GOAL!",
+    "goalTheirs": "GOAL",
+    "save": "WHAT A SAVE!",
+    "saved": "SAVED",
+    "fever": "FEVER!",
+    "feverHint": "Every shot is a fireball",
+    "feverOther": "{team} FEVER!",
+    "feverOtherHint": "Hold on!",
+    "foul": "FOUL!",
+    "foulOurs": "Free kick to you",
+    "foulTheirs": "Tackle from behind: their free kick",
+    "penalty": "PENALTY!",
+    "penaltyOurs": "It is yours",
+    "penaltyTheirs": "Get ready to save it",
+    "penalties": "PENALTIES",
+    "endsLevel": "It ends {score}",
+    "connectionLost": "Connection lost",
+    "calls": {
+      "onetwo": "ONE-TWO!",
+      "overlap": "OVERLAP!",
+      "through": "IN BEHIND!",
+      "cut": "CUT!",
+      "intercept": "READ IT!",
+      "winback": "WON IT BACK!",
+      "tackle": "TACKLE!",
+      "volley": "FIRST TIME!",
+      "block": "BLOCKED!",
+      "slide": "WHAT A TACKLE!",
+      "hop": "OVER HIM!",
+      "thread": "TIED HIM UP!",
+      "tied": "TIED UP!",
+      "behind": "FROM BEHIND!"
+    }
+  },
+  "fullTime": {
+    "title": "FULL TIME",
+    "onPenalties": "{score} on penalties",
+    "win": "YOU WIN!",
+    "lose": "YOU LOSE",
+    "menu": "Menu",
+    "rematch": "Rematch",
+    "possession": "Possession",
+    "shots": "Shots",
+    "passes": "Passes",
+    "won": "Balls won"
+  },
+  "penalties": {
+    "aim": "Drag to aim · release to shoot",
+    "ready": "Get ready · swipe to dive",
+    "read": "Read his run-up · swipe to dive",
+    "dive": "DIVE!",
+    "goal": "GOAL!",
+    "theyScore": "THEY SCORE",
+    "save": "WHAT A SAVE!",
+    "saved": "SAVED",
+    "post": "OFF THE POST!",
+    "wide": "WIDE!",
+    "over": "OVER THE BAR!",
+    "stayed": "You stayed put",
+    "went": {
+      "bottomLeft": "You went bottom left",
+      "bottomMiddle": "You went low middle",
+      "bottomRight": "You went bottom right",
+      "topLeft": "You went top left",
+      "topMiddle": "You went high middle",
+      "topRight": "You went top right"
+    },
+    "single": "PENALTY",
+    "title": "PENALTIES",
+    "suddenDeath": "SUDDEN DEATH"
+  },
+  "season": {
+    "defaultName": "My Team",
+    "division": "Division {n}",
+    "line": "{division} · Match {n} of {total}",
+    "lineDone": "{division} · Finished {place}",
+    "lineNew": "3 divisions to climb",
+    "trophy": "🏆 {division}",
+    "trophies": "🏆 {division} ×{n}",
+    "nameTitle": "NAME YOUR TEAM",
+    "intro": "{teams} teams, {rounds} matches. The top {movers} go up a division.",
+    "start": "Start the season",
+    "title": "{division} · Season {n}",
+    "played": "P",
+    "won": "W",
+    "lost": "L",
+    "difference": "+/−",
+    "points": "Pts",
+    "lastRound": "Last round",
+    "wonOnPenalties": "(p)",
+    "match": "Match {n} of {total}",
+    "strength": "How strong they are",
+    "play": "Play match",
+    "worth": "{points} · {place} in {division}",
+    "gained": { "one": "+{n} point", "other": "+{n} points" },
+    "gainedNone": "No points",
+    "champions": "CHAMPIONS!",
+    "championsText": "You win {division} and go up.",
+    "championsTop": "You are the best team there is.",
+    "promoted": "PROMOTED!",
+    "promotedText": "{place} place takes you up to {division}.",
+    "stayed": "{place} place",
+    "stayedText": "The top {movers} go up. Next season!",
+    "stayedTop": "First place is the one to win. Next season!",
+    "relegated": "RELEGATED",
+    "relegatedText": "{place} of {teams}: down to {division}. Win your way back.",
+    "next": "Next season"
+  },
+  "clubs": {
+    "sandpit": "Sandpit",
+    "oldMill": "Old Mill",
+    "harbour": "Harbour",
+    "nightOwls": "Night Owls",
+    "ironside": "Ironside",
+    "redFoxes": "Red Foxes",
+    "rovers": "Rovers",
+    "comets": "Comets",
+    "stonegate": "Stonegate",
+    "kingsway": "Kingsway",
+    "vipers": "Vipers",
+    "highland": "Highland",
+    "corsairs": "Corsairs",
+    "thunder": "Thunder",
+    "sharks": "Sharks",
+    "falcons": "Falcons",
+    "blackBears": "Black Bears",
+    "phoenix": "Phoenix",
+    "royals": "Royals",
+    "titans": "Titans",
+    "legends": "Legends"
+  },
+  "lobby": {
+    "title": "WI-FI PLAY",
+    "appOnly": "Wi-Fi play works in the Super Sevens app on iPhone and Android: phones on the same Wi-Fi find each other automatically.",
+    "browser": "Playing in a browser? Start the local relay with \"npm run lan-dev\" on one computer, then open the game on the same network.",
+    "nameTitle": "YOUR NAME",
+    "namePlaceholder": "Your name",
+    "nameHint": "Friends will see this name above your player.",
+    "defaultName": "Player{n}",
+    "blue": "BLUE",
+    "red": "RED",
+    "switchTeam": "Switch team",
+    "computers": "+ computer players",
+    "yourGame": "YOUR GAME",
+    "minutes": { "other": "{n} min" },
+    "invite": "Friends on this Wi-Fi tap “{home.join}” and pick “{name}”.",
+    "start": { "one": "Start match ({n} player)", "other": "Start match ({n} players)" },
+    "emptySpots": "Empty spots are filled by computer players.",
+    "captain": "{name} sets your team's tactics. Anyone can change them in the match.",
+    "joinTitle": "JOIN A GAME",
+    "joinHint": "Ask a friend to tap “{home.host}”.",
+    "searching": "Looking for games on this Wi-Fi…",
+    "theirGame": "{name}'s game",
+    "theirGameUnknown": "LOBBY",
+    "waiting": "Waiting for the host to start…",
+    "left": "Left the game",
+    "hostFailed": "Could not start Wi-Fi",
+    "searchFailed": "Wi-Fi search failed",
+    "joinFailed": "Could not join",
+    "checkWifi": "Check that Wi-Fi is on"
+  },
+  "goodbye": {
+    "version": "Different game version. Update the app.",
+    "started": "Match already started.",
+    "full": "Game is full.",
+    "hostLeft": "The host left.",
+    "lost": "The host left or the connection was lost."
+  },
+  "coach": {
+    "leave": "Leave training",
+    "skip": "Skip",
+    "count": "{n} of {total}",
+    "wellDone": "Well done!",
+    "onceMore": "Yes! Once more.",
+    "again": "Not this time. Once more from the start.",
+    "finished": "YOU'RE READY!",
+    "finishedText": "That is every button. The rest is practice.",
+    "repeat": "Again",
+    "playMatch": "Play a match"
+  },
+  "lessons": {
+    "move": {
+      "title": "Run",
+      "text": "Put your left thumb on the screen and slide it: your player runs that way. Go to the ring."
+    },
+    "sprint": {
+      "title": "Sprint",
+      "text": "Slide your thumb further, past the edge of the circle, to sprint. Get to the ring at a sprint.",
+      "jog": "That was a jog. Push further, past the edge of the circle."
+    },
+    "pass": {
+      "title": "{controls.pass}",
+      "text": "The dotted line shows who gets the ball. Point at a teammate and tap {controls.pass}.",
+      "away": "That one got away. Again!"
+    },
+    "long": {
+      "title": "{controls.long}",
+      "text": "Too many in the way? Point at a teammate far away and tap {controls.long}: over the top.",
+      "ground": "It got there, but along the ground. Use {controls.long}.",
+      "lost": "Lost it. Point up the pitch at your 7 and tap {controls.long}."
+    },
+    "through": {
+      "title": "{controls.through}",
+      "text": "Your 7 is ready to run. {controls.through} puts the ball into the space in front of him, and he goes after it by himself.",
+      "feet": "A pass to his feet. Use {controls.through} and let him run.",
+      "cut": "Cut out. Point up the pitch and tap {controls.through}."
+    },
+    "thread": {
+      "title": "The thread",
+      "text": "Every pass leaves a thread. Pass to one teammate, from him to the other, and back to the first: tie the defender up!",
+      "lost": "He got it. Pass round him, not through him.",
+      "notRound": "Not round him. To one, from him to the other, and back to the first.",
+      "slow": "Too slow: the thread has faded. Three quick passes!"
+    },
+    "shoot": {
+      "title": "{controls.shoot}",
+      "text": "Hold {controls.shoot} for power. Point the stick at a corner, away from the keeper, and let go. Score!",
+      "saved": "Saved! Hold it a little longer, and point up or down for a corner."
+    },
+    "bend": {
+      "title": "Bend it",
+      "text": "Somebody is in the way. Press {controls.shoot} and draw a curve from it, hold for power, let go: the ball flies the way you drew.",
+      "blocked": "Blocked! Draw a rounder curve, to go round him.",
+      "straight": "That was straight. Draw a curve from the button before you let go."
+    },
+    "cut": {
+      "title": "Trick",
+      "text": "A defender is coming. Run one way, then flick the stick straight back the other way: you drag the ball past him.",
+      "lost": "He got it. Flick back before you reach him."
+    },
+    "hop": {
+      "title": "Hop",
+      "text": "Wait for the defender. When he glows red he is about to dive in: flick the stick, any way you like, and you hop over him.",
+      "soon": "Too soon! Wait until he glows red, then flick.",
+      "lost": "He got it. The moment he glows red, flick the stick."
+    },
+    "chase": {
+      "title": "{controls.chase}",
+      "text": "They have the ball, and the buttons change. Hold {controls.chase}: you run after it by yourself. Touch him to win it."
+    },
+    "switch": {
+      "title": "{controls.switch}",
+      "text": "You are too far away. Tap {controls.switch} to take over the teammate who is nearest the ball."
+    },
+    "tackle": {
+      "title": "{controls.tackle}",
+      "text": "Get near him, from the front or the side, and tap {controls.tackle}: you slide in and take the ball. Diving in from behind, not close to him, is a foul!",
+      "foul": "FOUL! From behind, and too far off. Get close first, or come from the side.",
+      "noSlide": "You won it, but without a slide. This time tap {controls.tackle}."
+    },
+    "save": {
+      "title": "Save it",
+      "text": "When they shoot, you are the keeper. Push the stick to the side the ball goes and tap any button to dive.",
+      "letHim": "This time let him shoot: you are the keeper.",
+      "scored": "He scored. Watch the ball: stick up or down, then tap a button."
+    },
+    "freekick": {
+      "title": "Free kick",
+      "text": "You were fouled: a free kick. Draw a curve from {controls.shoot} to go round the wall, or push the stick to the edge and shoot over it.",
+      "wall": "Into the wall! A rounder curve, or the stick right at the edge and not full power.",
+      "passed": "A pass is fine in a match. Here: have a go at goal."
+    },
+    "penalty": {
+      "title": "Penalty",
+      "text": "A foul in the box is a penalty. Drag anywhere to aim at a corner, and let go to shoot.",
+      "missed": "Not in. The nearer the corner, the better, but not too near!"
+    },
+    "fever": {
+      "title": "{controls.fever}",
+      "text": "Good play fills the flame. When it burns, tap it: for six seconds you are faster and every shot is a fireball. Then score!",
+      "flameFirst": "Tap the flame first, then shoot.",
+      "saved": "Saved! Point at a corner this time."
+    }
+  }
+}

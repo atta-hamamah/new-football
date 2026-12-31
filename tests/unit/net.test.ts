@@ -313,11 +313,12 @@ describe('host + clients over a network', () => {
     expect(host.players).toHaveLength(2);
 
     // Host leaving tells clients.
-    let bye = '';
-    c1.onBye = (r) => (bye = r);
+    const byes: string[] = [];
+    c1.onBye = (r) => byes.push(r);
     host.close();
     await flush();
     await flush();
-    expect(bye).toBeTruthy();
+    // Once, though the connection goes too.
+    expect(byes).toEqual(['hostLeft']);
   });
 });

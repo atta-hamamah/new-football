@@ -53,6 +53,8 @@ export interface StartMsg {
   players: LobbyPlayer[];
 }
 export interface ByeMsg {
+  /** See farewell.ts; older versions only send the words. */
+  code?: string;
   reason: string;
 }
 export interface PauseMsg {

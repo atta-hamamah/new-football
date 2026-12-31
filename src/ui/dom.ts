@@ -11,6 +11,8 @@ export function h<K extends keyof HTMLElementTagNameMap>(
     style?: string;
     disabled?: boolean;
     title?: string;
+    lang?: string;
+    dir?: 'ltr' | 'rtl' | 'auto';
     href?: string;
     target?: string;
     src?: string;

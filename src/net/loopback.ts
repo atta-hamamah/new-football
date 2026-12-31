@@ -88,7 +88,7 @@ class LoopClient implements ClientTransport {
 
   closedByHost(): void {
     this.host = null;
-    queueMicrotask(() => this.onClose?.('host left'));
+    queueMicrotask(() => this.onClose?.('hostLeft'));
   }
 }
 

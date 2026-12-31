@@ -29,7 +29,8 @@ export const ZONES: readonly Zone[] = [
   { col: 1, row: 1 },
 ];
 
-export const ZONE_NAMES = ['bottom left', 'low middle', 'bottom right', 'top left', 'high middle', 'top right'];
+/** What they are called in the language files, in the same order. */
+export const ZONE_KEYS = ['bottomLeft', 'bottomMiddle', 'bottomRight', 'topLeft', 'topMiddle', 'topRight'] as const;
 
 export function zoneIndex(z: Zone): number {
   return z.row * 3 + z.col + 1;

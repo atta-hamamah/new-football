@@ -84,7 +84,7 @@ class NativeClient implements ClientTransport {
     if (!g) throw new Error('Game not found');
     this.handles.push(
       await LanNet.addListener('hostData', (e) => this.onData?.(fromBase64(e.data))),
-      await LanNet.addListener('hostClosed', (e) => this.onClose?.(e.reason || 'Disconnected')),
+      await LanNet.addListener('hostClosed', () => this.onClose?.('lost')),
     );
     await LanNet.connect({ host: g.host, port: g.port });
   }

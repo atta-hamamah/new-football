@@ -1,5 +1,6 @@
 // Wi-Fi lobby screens: host a game, or find and join one on the same network.
 
+import { t, upper } from '../i18n';
 import { KITS } from '../match/kits';
 import { playSession } from '../match/home';
 import { parseTactics, type TeamTactics } from '../match/tactics';
@@ -12,6 +13,7 @@ import { save, store } from '../ui/save';
 import { LanClient } from './client';
 import { devRelayBackend } from './devRelay';
 import { LanHost } from './host';
+import { farewell } from './farewell';
 import { isNativeApp, nativeLanBackend } from './nativeLan';
 import { captainOf, type LobbyPlayer } from './protocol';
 import type { GameInfo, NetBackend } from './transport';
@@ -26,18 +28,16 @@ function noWifiScreen(back: () => void): void {
     h(
       'div',
       { class: 'menu' },
-      h('div', { class: 'head' }, h('button', { class: 'icon-btn', onclick: back }, '←'), h('h2', {}, 'WI-FI PLAY'), h('span', {})),
+      h(
+        'div',
+        { class: 'head' },
+        h('button', { class: 'icon-btn', onclick: back }, h('span', { class: 'flip' }, '←')),
+        h('h2', {}, t('lobby.title')),
+        h('span', {}),
+      ),
       h('div', { class: 'end-icon' }, '📶'),
-      h(
-        'p',
-        { class: 'tagline' },
-        'Wi-Fi play works in the Super Sevens app on iPhone and Android: phones on the same Wi-Fi find each other automatically.',
-      ),
-      h(
-        'p',
-        { class: 'muted small' },
-        'Playing in a browser? Start the local relay with "npm run lan-dev" on one computer, then open the game on the same network.',
-      ),
+      h('p', { class: 'tagline' }, t('lobby.appOnly')),
+      h('p', { class: 'muted small' }, t('lobby.browser')),
     ),
   );
 }
@@ -45,9 +45,15 @@ function noWifiScreen(back: () => void): void {
 /** Asks for a display name once, then remembers it. */
 function withName(next: (name: string) => void, back: () => void): void {
   if (save.playerName) return next(save.playerName);
-  const input = h('input', { class: 'name-input', id: 'name', maxlength: '14', placeholder: 'Your name' } as never) as HTMLInputElement;
+  const input = h('input', {
+    class: 'name-input',
+    id: 'name',
+    maxlength: '14',
+    placeholder: t('lobby.namePlaceholder'),
+    dir: 'auto',
+  } as never) as HTMLInputElement;
   const go = () => {
-    const name = input.value.trim() || `Player${Math.floor(Math.random() * 900 + 100)}`;
+    const name = input.value.trim() || t('lobby.defaultName', { n: Math.floor(Math.random() * 900 + 100) });
     save.playerName = name;
     store(save);
     sfx.click();
@@ -58,9 +64,15 @@ function withName(next: (name: string) => void, back: () => void): void {
     h(
       'div',
       { class: 'menu' },
-      h('div', { class: 'head' }, h('button', { class: 'icon-btn', onclick: back }, '←'), h('h2', {}, 'YOUR NAME'), h('span', {})),
-      h('p', { class: 'tagline' }, 'Friends will see this name above your player.'),
-      h('div', { class: 'col' }, input, h('button', { class: 'btn big', id: 'name-ok', onclick: go }, 'Continue')),
+      h(
+        'div',
+        { class: 'head' },
+        h('button', { class: 'icon-btn', onclick: back }, h('span', { class: 'flip' }, '←')),
+        h('h2', {}, t('lobby.nameTitle')),
+        h('span', {}),
+      ),
+      h('p', { class: 'tagline' }, t('lobby.nameHint')),
+      h('div', { class: 'col' }, input, h('button', { class: 'btn big', id: 'name-ok', onclick: go }, t('common.continue'))),
     ),
   );
   setTimeout(() => input.focus(), 50);
@@ -71,18 +83,18 @@ function teamColumns(players: LobbyPlayer[], me: number, onMove: ((p: LobbyPlaye
     h(
       'div',
       { class: 'team-col', style: `--team:${hex(KITS[team].color)}` },
-      h('div', { class: 'team-col-head' }, team === 0 ? 'BLUE' : 'RED'),
+      h('div', { class: 'team-col-head' }, t(team === 0 ? 'lobby.blue' : 'lobby.red')),
       ...players
         .filter((p) => p.team === team)
         .map((p) =>
           h(
             'div',
             { class: 'lobby-player' + (p.slot === me ? ' me' : '') },
-            h('span', {}, p.slot === 0 ? `👑 ${p.name}` : p.name),
-            onMove ? h('button', { class: 'move', title: 'Switch team', onclick: () => onMove(p) }, '⇄') : null,
+            h('span', {}, p.slot === 0 ? '👑 ' : null, h('span', { dir: 'auto' }, p.name)),
+            onMove ? h('button', { class: 'move', title: t('lobby.switchTeam'), onclick: () => onMove(p) }, '⇄') : null,
           ),
         ),
-      h('div', { class: 'muted small' }, `+ computer players`),
+      h('div', { class: 'muted small' }, t('lobby.computers')),
     );
   return h('div', { class: 'teams' }, col(0), col(1));
 }
@@ -95,7 +107,8 @@ export async function hostLobby(stage: Stage, back: () => void): Promise<void> {
     try {
       await host.open();
     } catch (e) {
-      void banner('Could not start Wi-Fi', 'bad', String((e as Error).message ?? e), 2500);
+      console.error(e);
+      void banner(t('lobby.hostFailed'), 'bad', t('lobby.checkWifi'), 2500);
       return back();
     }
     let duration = 180;
@@ -106,28 +119,30 @@ export async function hostLobby(stage: Stage, back: () => void): Promise<void> {
     };
     const render = () => {
       if (host.started) return;
-      const chips = [
-        [120, '2 min'],
-        [180, '3 min'],
-        [300, '5 min'],
-      ].map(([sec, label]) =>
+      const chips = [120, 180, 300].map((sec) =>
         h(
           'button',
           {
             class: 'chip-btn' + (sec === duration ? ' on' : ''),
             onclick: () => {
-              duration = sec as number;
+              duration = sec;
               render();
             },
           },
-          String(label),
+          t('lobby.minutes', { n: sec / 60 }),
         ),
       );
       showScreen(
         h(
           'div',
           { class: 'menu lobby' },
-          h('div', { class: 'head' }, h('button', { class: 'icon-btn', onclick: leave }, '✕'), h('h2', {}, 'YOUR GAME'), h('span', {})),
+          h(
+            'div',
+            { class: 'head' },
+            h('button', { class: 'icon-btn', onclick: leave }, '✕'),
+            h('h2', {}, t('lobby.yourGame')),
+            h('span', {}),
+          ),
           h(
             'div',
             { class: 'split' },
@@ -139,19 +154,19 @@ export async function hostLobby(stage: Stage, back: () => void): Promise<void> {
             h(
               'div',
               {},
-              h('p', { class: 'tagline' }, `Friends on this Wi-Fi tap “Join on Wi-Fi” and pick “${name}”.`),
+              h('p', { class: 'tagline' }, t('lobby.invite', { name })),
               h(
                 'div',
                 { class: 'col' },
                 h('div', { class: 'chips' }, ...chips),
-                lobbyTactics(host.players, 0, (t) => host.setTactics(t)),
+                lobbyTactics(host.players, 0, (now) => host.setTactics(now)),
                 h(
                   'button',
                   { class: 'btn big', id: 'start-match', onclick: () => startMatch() },
-                  `Start match (${host.players.length} player${host.players.length > 1 ? 's' : ''})`,
+                  t('lobby.start', { n: host.players.length }),
                 ),
               ),
-              h('p', { class: 'muted small' }, 'Empty spots are filled by computer players.'),
+              h('p', { class: 'muted small' }, t('lobby.emptySpots')),
             ),
           ),
         ),
@@ -170,12 +185,12 @@ export async function hostLobby(stage: Stage, back: () => void): Promise<void> {
 }
 
 /** The tactics button for whoever sets them for my team; the others are told who does. */
-function lobbyTactics(players: LobbyPlayer[], mySlot: number, onPick: (t: TeamTactics) => void): HTMLElement | null {
+function lobbyTactics(players: LobbyPlayer[], mySlot: number, onPick: (now: TeamTactics) => void): HTMLElement | null {
   const me = players.find((p) => p.slot === mySlot);
   if (!me) return null;
   const first = captainOf(players, me.team)!;
   if (first.slot === mySlot) return tacticsButton(me.team, onPick);
-  return h('p', { class: 'muted small' }, `${first.name} sets your team's tactics. Anyone can change them in the match.`);
+  return h('p', { class: 'muted small' }, t('lobby.captain', { name: first.name }));
 }
 
 export async function joinLobby(stage: Stage, back: () => void): Promise<void> {
@@ -188,8 +203,10 @@ export async function joinLobby(stage: Stage, back: () => void): Promise<void> {
     const renderList = () => {
       list.replaceChildren(
         ...(games.length
-          ? games.map((g) => h('button', { class: 'btn big ghost game', onclick: () => void join(g) }, `⚽ ${g.name}`))
-          : [h('p', { class: 'muted searching' }, 'Looking for games on this Wi-Fi…')]),
+          ? games.map((g) =>
+              h('button', { class: 'btn big ghost game', onclick: () => void join(g) }, '⚽ ', h('span', { dir: 'auto' }, g.name)),
+            )
+          : [h('p', { class: 'muted searching' }, t('lobby.searching'))]),
       );
     };
     let stopFinding: () => void = () => {};
@@ -201,8 +218,14 @@ export async function joinLobby(stage: Stage, back: () => void): Promise<void> {
       h(
         'div',
         { class: 'menu lobby' },
-        h('div', { class: 'head' }, h('button', { class: 'icon-btn', onclick: leave }, '←'), h('h2', {}, 'JOIN A GAME'), h('span', {})),
-        h('p', { class: 'tagline' }, 'Ask a friend to tap “Host on Wi-Fi”.'),
+        h(
+          'div',
+          { class: 'head' },
+          h('button', { class: 'icon-btn', onclick: leave }, h('span', { class: 'flip' }, '←')),
+          h('h2', {}, t('lobby.joinTitle')),
+          h('span', {}),
+        ),
+        h('p', { class: 'tagline' }, t('lobby.joinHint')),
         list,
       ),
     );
@@ -218,7 +241,7 @@ export async function joinLobby(stage: Stage, back: () => void): Promise<void> {
         renderList();
       });
     } catch {
-      void banner('Wi-Fi search failed', 'bad', 'Check that Wi-Fi is on', 2500);
+      void banner(t('lobby.searchFailed'), 'bad', t('lobby.checkWifi'), 2500);
     }
 
     const join = async (game: GameInfo) => {
@@ -240,7 +263,7 @@ export async function joinLobby(stage: Stage, back: () => void): Promise<void> {
               'div',
               { class: 'head' },
               h('button', { class: 'icon-btn', onclick: leaveLobby }, '✕'),
-              h('h2', {}, client.hostName ? `${client.hostName.toUpperCase()}'S GAME` : 'LOBBY'),
+              h('h2', {}, client.hostName ? upper(t('lobby.theirGame', { name: client.hostName })) : t('lobby.theirGameUnknown')),
               h('span', {}),
             ),
             h(
@@ -256,11 +279,11 @@ export async function joinLobby(stage: Stage, back: () => void): Promise<void> {
                   h(
                     'button',
                     { class: 'btn big ghost', id: 'switch-team', onclick: () => client.setTeam(client.myTeam === 0 ? 1 : 0) },
-                    'Switch team',
+                    t('lobby.switchTeam'),
                   ),
-                  lobbyTactics(client.players, client.mySlot, (t) => client.setTactics(t)),
+                  lobbyTactics(client.players, client.mySlot, (now) => client.setTactics(now)),
                 ),
-                h('p', { class: 'muted waiting' }, 'Waiting for the host to start…'),
+                h('p', { class: 'muted waiting' }, t('lobby.waiting')),
               ),
             ),
           ),
@@ -271,7 +294,7 @@ export async function joinLobby(stage: Stage, back: () => void): Promise<void> {
       client.onBye = (reason) => {
         if (!client.started) {
           closeTactics();
-          void banner('Left the game', 'neutral', reason, 2000);
+          void banner(t('lobby.left'), 'neutral', farewell(reason), 2000);
           back();
         }
       };
@@ -280,7 +303,8 @@ export async function joinLobby(stage: Stage, back: () => void): Promise<void> {
         client.setTactics(parseTactics(save.tactics));
         render();
       } catch (e) {
-        void banner('Could not join', 'bad', String((e as Error).message ?? e), 2000);
+        console.error(e);
+        void banner(t('lobby.joinFailed'), 'bad', t('lobby.checkWifi'), 2000);
         back();
       }
     };

@@ -7,8 +7,8 @@ import { MatchSim } from '../match/sim';
 import { DEFAULT_TACTICS, parseTactics, type TeamTactics } from '../match/tactics';
 import { type Input, type MatchEvent, NO_INPUT, type Team } from '../match/types';
 import { encodeSnapshot, type ViewState, viewFromSim } from '../match/view';
+import { goodbye } from './farewell';
 import {
-  type ByeMsg,
   decodeInput,
   decodeJson,
   encodeJson,
@@ -83,16 +83,16 @@ export class LanHost implements Session {
       case Msg.Hello: {
         const hello = decodeJson<HelloMsg>(data);
         if (hello.version !== PROTOCOL_VERSION) {
-          this.transport.send(peer, encodeJson(Msg.Bye, { reason: 'Different game version. Update the app.' } satisfies ByeMsg));
+          this.transport.send(peer, encodeJson(Msg.Bye, goodbye('version')));
           return;
         }
         if (this.started) {
-          this.transport.send(peer, encodeJson(Msg.Bye, { reason: 'Match already started.' } satisfies ByeMsg));
+          this.transport.send(peer, encodeJson(Msg.Bye, goodbye('started')));
           return;
         }
         const slot = this.nextSlot();
         if (slot < 0) {
-          this.transport.send(peer, encodeJson(Msg.Bye, { reason: 'Game is full.' } satisfies ByeMsg));
+          this.transport.send(peer, encodeJson(Msg.Bye, goodbye('full')));
           return;
         }
         const name = (hello.name || `Player ${slot + 1}`).slice(0, 14);
@@ -238,7 +238,7 @@ export class LanHost implements Session {
   }
 
   close(): void {
-    this.transport.broadcast(encodeJson(Msg.Bye, { reason: 'The host left.' } satisfies ByeMsg));
+    this.transport.broadcast(encodeJson(Msg.Bye, goodbye('hostLeft')));
     this.transport.stop();
   }
 

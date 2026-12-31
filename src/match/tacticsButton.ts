@@ -1,12 +1,14 @@
 // "Your tactics": shows what your team will play and opens the tactics card to change it before
 // kick-off. Used by the match menu and by both sides of the Wi-Fi lobby.
 
+import { t } from '../i18n';
 import { sfx } from '../ui/audio';
 import { h, root } from '../ui/dom';
 import { save, store } from '../ui/save';
 import { KITS } from './kits';
 import { type PauseMenu, pauseMenu } from './pauseMenu';
-import { identityOf, parseTactics, type TeamTactics } from './tactics';
+import { identityOf } from './tacticNames';
+import { parseTactics, type TeamTactics } from './tactics';
 import type { Team } from './types';
 
 let card: PauseMenu | null = null;
@@ -26,12 +28,12 @@ export function tacticsButton(team: Team = 0, onPick?: (t: TeamTactics) => void)
     card = pauseMenu({
       current: parseTactics(save.tactics),
       colors: { mine: KITS[team].color, keeper: KITS[team].keeper, theirs: KITS[1 - team].color },
-      onPick: (t) => {
+      onPick: (now) => {
         sfx.click();
-        save.tactics = t;
+        save.tactics = now;
         store(save);
-        name.textContent = identityOf(t);
-        onPick?.(t);
+        name.textContent = identityOf(now);
+        onPick?.(now);
       },
       onResume: () => {
         sfx.click();
@@ -40,5 +42,11 @@ export function tacticsButton(team: Team = 0, onPick?: (t: TeamTactics) => void)
     });
     root().appendChild(card.el);
   };
-  return h('button', { class: 'plan-btn', id: 'edit-tactics', onclick: open }, h('span', {}, 'Your tactics'), name, h('i', {}, '›'));
+  return h(
+    'button',
+    { class: 'plan-btn', id: 'edit-tactics', onclick: open },
+    h('span', {}, t('tactics.yours')),
+    name,
+    h('i', { class: 'flip' }, '›'),
+  );
 }

@@ -53,6 +53,19 @@ A tackle is a foul only when it starts from **behind** the man (within 55° of h
 - **Free kick**: everyone else stands 7 m off. Near goal there is a wall of two or three: bend the ball round it (drag from SHOOT) or push the stick to the edge and shoot over it, not quite at full power. A plain shot along the ground hits it. PASS, LONG and THROUGH work too. After 12 seconds it is played for you.
 - **Penalty**: one kick, the same as in a shootout. In, and the other side kicks off; saved or missed, and the keeper has the ball.
 
+### Languages
+
+The game speaks English and Arabic (menus then run from right to left; the pitch, the stick and the scoreboard stay as they are). It starts in the phone's language if it knows it, in English if not, and 🌐 on the home screen changes it.
+
+Every text is in `src/i18n/locales/`, one JSON file for each language. To add a language:
+
+1. Copy `en.json` to `<code>.json` (`fr.json`, `tr.json`...) and translate the texts, not the names on their left.
+2. Add a line to `src/i18n/languages.ts` with its own name for itself and its direction (`ltr` or `rtl`).
+3. For the iPhone app, add the code to `CFBundleLocalizations` in `ios/App/App/Info.plist`.
+4. Run `npm test`: it says which texts are missing or don't fit.
+
+In a text, `{name}` is filled in by the game, and `{controls.pass}` is another text, so a button is called the same everywhere. A text that depends on a number has several forms, chosen by the language's own rules: `{ "one": "{n} pass", "other": "{n} passes" }` (also `zero`, `two`, `few`, `many`, or `=3` for exactly three). Whatever is missing is shown in English. In code, `t('home.howTo')` gives the text; a key that does not exist does not compile.
+
 ### Training
 
 _New here? Learn to play_ on the home screen: seventeen short exercises, one for every button and move, with only the players each one needs. The button it is about lights up; if it goes wrong the coach says why and sets it up again. Any of them can be skipped.
@@ -154,6 +167,7 @@ src/
   training/  How to play: the lessons (set up, checked), the session that runs them, the coach strip
   match/     7v7: simulation (60 Hz, authoritative), tactics, controls, view/snapshots
     ai/      Computer players: attack (space, runs, passing), carrier, defence (press, mark, tackle)
+  i18n/      Languages: the texts (locales/, one file each) and how they are put together
   net/       Wi-Fi: protocol, host, client, transports (native plugin, dev relay, in-memory)
   render/    PixiJS scenes: the pitch from above, and the penalty view from behind the ball
   ui/        Menus, sound (all synthesised with Web Audio), save data

@@ -1,5 +1,6 @@
 // The home screen: the season, a quick match against the computer, or friends on the same Wi-Fi.
 
+import { language, LANGUAGE_CODES, LANGUAGES, setLanguage, t } from '../i18n';
 import type { Stage } from '../render/app';
 import { openSeason, seasonLine, trophies } from '../season/screen';
 import { sfx } from '../ui/audio';
@@ -28,7 +29,7 @@ export function playSession(stage: Stage, session: Session, back: () => void): M
 }
 
 function soundButton(): HTMLButtonElement {
-  const b = h('button', { class: 'icon-btn', id: 'sound', title: 'Sound' }, save.muted ? '🔇' : '🔊');
+  const b = h('button', { class: 'icon-btn', id: 'sound', title: t('home.sound') }, save.muted ? '🔇' : '🔊');
   b.addEventListener('click', () => {
     sfx.unlock();
     save.muted = !save.muted;
@@ -49,7 +50,7 @@ const go = (fn: () => void) => () => {
 
 export function showHome(stage: Stage): void {
   let difficulty = 1;
-  const chips = ['Easy', 'Normal', 'Hard'].map((label, i) =>
+  const chips = (['easy', 'normal', 'hard'] as const).map((level, i) =>
     h(
       'button',
       {
@@ -60,7 +61,7 @@ export function showHome(stage: Stage): void {
           chips.forEach((c, k) => c.classList.toggle('on', k === i));
         },
       },
-      label,
+      t(`home.${level}`),
     ),
   );
   const home = () => showHome(stage);
@@ -79,9 +80,15 @@ export function showHome(stage: Stage): void {
             id: 'training',
             onclick: go(() => startTraining(stage, playSession, home, quick)),
           },
-          save.trained ? 'Training' : 'New here? Learn to play',
+          t(save.trained ? 'home.training' : 'home.trainingNew'),
         ),
-        h('button', { class: 'text-btn', id: 'how-to', onclick: go(() => showHowTo(stage)) }, 'How to play'),
+        h('button', { class: 'text-btn', id: 'how-to', onclick: go(() => showHowTo(stage)) }, t('home.howTo')),
+        h(
+          'button',
+          { class: 'text-btn lang-btn', id: 'language', title: t('home.language'), onclick: go(() => showLanguages(stage)) },
+          '🌐 ',
+          LANGUAGES[language()].name,
+        ),
         soundButton(),
       ),
       h(
@@ -91,7 +98,7 @@ export function showHome(stage: Stage): void {
           'div',
           {},
           h('h1', { class: 'logo' }, h('img', { src: './logo.png', alt: 'Super Sevens' })),
-          h('p', { class: 'tagline' }, '7 v 7. Your team, your tactics.'),
+          h('p', { class: 'tagline' }, t('home.tagline')),
           h('div', { class: 'cups' }, trophies()),
         ),
         h(
@@ -104,10 +111,10 @@ export function showHome(stage: Stage): void {
             h(
               'button',
               { class: 'btn big season-btn', id: 'season', onclick: go(() => openSeason(stage, playSession, home)) },
-              'Season',
+              t('home.season'),
               h('small', {}, seasonLine()),
             ),
-            h('div', { class: 'or' }, 'or a quick match'),
+            h('div', { class: 'or' }, t('home.or')),
             h('div', { class: 'chips' }, ...chips),
             h(
               'button',
@@ -116,7 +123,7 @@ export function showHome(stage: Stage): void {
                 id: 'play-cpu',
                 onclick: go(quick),
               },
-              'Play the computer',
+              t('home.playCpu'),
             ),
             h(
               'div',
@@ -128,7 +135,7 @@ export function showHome(stage: Stage): void {
                   id: 'host-wifi',
                   onclick: go(() => void import('../net/lobby').then((m) => m.hostLobby(stage, home))),
                 },
-                'Host on Wi-Fi',
+                t('home.host'),
               ),
               h(
                 'button',
@@ -137,7 +144,7 @@ export function showHome(stage: Stage): void {
                   id: 'join-wifi',
                   onclick: go(() => void import('../net/lobby').then((m) => m.joinLobby(stage, home))),
                 },
-                'Join on Wi-Fi',
+                t('home.join'),
               ),
             ),
           ),
@@ -147,51 +154,55 @@ export function showHome(stage: Stage): void {
   );
 }
 
-const HOW_TO: [string, string][] = [
-  [
-    'Season',
-    'Eight teams, seven matches. A win is 3 points, a win on penalties 2, a defeat on penalties 1. The top two go up a division, the last two go down. Win Division 1 for the big one.',
-  ],
-  [
-    'Attack',
-    'Left thumb runs, past the edge sprints. PASS goes to the teammate shown, THROUGH into space for a runner, LONG over the top. SHOOT: hold for power, aim with the stick. Flick back against your run to cut past a man.',
-  ],
-  [
-    'Hop over him',
-    'When a defender dives in (the computer glows red first), flick the stick any way at the last moment: you hop over him with the ball and burst away. Too early or too late and he has it.',
-  ],
-  [
-    'The thread',
-    'Every short pass leaves a glowing thread between two players. Close a loop round an opponent, three quick passes in a triangle, and he is tied up: slow, and no tackles, for nearly two seconds. Dots show the pass that would close it. Lose the ball and the thread snaps. If it is you who is tied up, tap SWITCH.',
-  ],
-  [
-    'Bend it',
-    'Drag from SHOOT and the shot curves, left or right, the way you drew it. Drag from LONG for a long through ball that curves too.',
-  ],
-  [
-    'Defend',
-    'Touch the man on the ball to win it. Hold CHASE (PASS) to hunt it down, tap SWITCH (SHOOT) to change player. TACKLE (LONG) is a sliding tackle: close enough and the ball is yours, miss and you are left on the ground. A red glow means a lunge is coming at you. When they shoot, push the stick toward the ball and tap to dive.',
-  ],
-  [
-    'Fouls',
-    'A tackle from behind, started too far off to reach the ball, is a foul: a free kick, or a penalty in the box. Close to him, or from the side or the front, it never is. TACKLE turns red when it would be one. At a free kick, bend it round the wall or lift it over.',
-  ],
-  [
-    'Tactics',
-    'Mix a general style with an attack plan and a defence plan, and add as many Advanced extras as you like. Tap the plan at the top left to change it mid-match. SHOOT while your pass is on its way for a first-time shot.',
-  ],
-  [
-    'Fever',
-    'Passing moves, tackles, cuts and hops fill the flame. When it burns, tap it: six seconds of extra speed, and every shot is a fireball.',
-  ],
-  [
-    'Level at full time?',
-    'Penalties: five each, then sudden death. Taking one: drag to aim, let go to shoot. In goal: watch his run-up and swipe to dive.',
-  ],
-];
+/** The sections of "How to play", in order. */
+const HOW_TO = ['season', 'attack', 'hop', 'thread', 'bend', 'defend', 'fouls', 'tactics', 'fever', 'penalties'] as const;
 
 /** Google Play wants the policy reachable from inside the game too. The apps open it in the phone's browser. */
 const PRIVACY_URL = 'https://github.com/atta-hamamah/new-football/blob/main/PRIVACY.md';
+
+/** Each language by its own name, so everybody finds theirs. */
+function showLanguages(stage: Stage): void {
+  const home = () => {
+    sfx.click();
+    showHome(stage);
+  };
+  const pick = async (l: (typeof LANGUAGE_CODES)[number]) => {
+    save.language = l;
+    store(save);
+    await setLanguage(l);
+    home();
+  };
+  showScreen(
+    h(
+      'div',
+      { class: 'menu languages' },
+      h(
+        'div',
+        { class: 'head' },
+        h('button', { class: 'icon-btn', id: 'back', title: t('common.back'), onclick: home }, h('span', { class: 'flip' }, '←')),
+        h('h2', {}, t('home.language')),
+        h('span', {}),
+      ),
+      h(
+        'div',
+        { class: 'col' },
+        ...LANGUAGE_CODES.map((l) =>
+          h(
+            'button',
+            {
+              class: `btn big${l === language() ? '' : ' ghost'}`,
+              id: `language-${l}`,
+              lang: l,
+              dir: LANGUAGES[l].dir,
+              onclick: () => void pick(l),
+            },
+            LANGUAGES[l].name,
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 function showHowTo(stage: Stage): void {
   showScreen(
@@ -206,16 +217,16 @@ function showHowTo(stage: Stage): void {
           {
             class: 'icon-btn',
             id: 'back',
-            title: 'Back',
+            title: t('common.back'),
             onclick: () => {
               sfx.click();
               showHome(stage);
             },
           },
-          '←',
+          h('span', { class: 'flip' }, '←'),
         ),
-        h('h2', {}, 'How to play'),
-        h('a', { class: 'text-btn', id: 'privacy', href: PRIVACY_URL, target: '_blank' }, 'Privacy'),
+        h('h2', {}, t('howTo.title')),
+        h('a', { class: 'text-btn', id: 'privacy', href: PRIVACY_URL, target: '_blank' }, t('howTo.privacy')),
       ),
       h(
         'button',
@@ -231,9 +242,9 @@ function showHowTo(stage: Stage): void {
             ),
           ),
         },
-        'Try every button in training',
+        t('howTo.train'),
       ),
-      h('div', { class: 'howto' }, ...HOW_TO.map(([t, p]) => h('div', {}, h('b', {}, t), h('p', {}, p)))),
+      h('div', { class: 'howto' }, ...HOW_TO.map((k) => h('div', {}, h('b', {}, t(`howTo.${k}.title`)), h('p', {}, t(`howTo.${k}.text`))))),
     ),
   );
 }

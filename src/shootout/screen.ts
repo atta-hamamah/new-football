@@ -1,11 +1,12 @@
 // The shootout on screen, seen from behind the ball: draws whatever the match says is happening, and turns
 // this player's finger into an aim (when taking) or a dive (when in goal).
 
+import { t } from '../i18n';
 import { GOAL_SCALE } from '../render/projection';
 import type { Stage } from '../render/app';
 import type { TeamKit } from '../render/matchScene';
 import { PenaltyScene } from '../render/penaltyScene';
-import { type Point, ZONE_NAMES, zoneIndex } from '../duel/goal';
+import { type Point, ZONE_KEYS, zoneIndex } from '../duel/goal';
 import { type Input, NO_INPUT, type Team } from '../match/types';
 import { haptic, sfx } from '../ui/audio';
 import { banner, h, hex, root } from '../ui/dom';
@@ -18,8 +19,6 @@ const MIN_HOLD = 0.2;
 const HOME: Point = { x: 0, y: 1.1 };
 /** Shirt numbers of the takers, in order. */
 const TAKERS = [7, 5, 6, 4, 2, 3];
-
-const MISSES: Record<string, string> = { saved: 'SAVED', post: 'OFF THE POST!', wide: 'WIDE!', over: 'OVER THE BAR!' };
 
 export interface ShootoutOptions {
   myTeam: Team;
@@ -34,7 +33,7 @@ export interface ShootoutOptions {
 export class ShootoutScreen {
   readonly scene = new PenaltyScene();
   private readonly hud = h('div', { class: 'pens-hud' });
-  private readonly hint = h('div', { class: 'hint hidden' });
+  private readonly hint = h('div', { class: 'hint hidden', dir: 'auto' });
   private hudKey = '';
   private kick = -1;
   private phase: KickPhase | null = null;
@@ -200,11 +199,11 @@ export class ShootoutScreen {
         this.say(null);
         break;
       case 'aim':
-        this.say(this.myShot ? 'Drag to aim · release to shoot' : this.mySave ? 'Get ready · swipe to dive' : null);
+        this.say(this.myShot ? t('penalties.aim') : this.mySave ? t('penalties.ready') : null);
         if (this.myShot) haptic(15);
         break;
       case 'runup':
-        this.say(this.mySave ? 'Read his run-up · swipe to dive' : null);
+        this.say(this.mySave ? t('penalties.read') : null);
         void scene.runUp(
           kit.color,
           TAKERS[Math.floor(v.kick / 2) % TAKERS.length],
@@ -216,7 +215,7 @@ export class ShootoutScreen {
         sfx.kick();
         haptic(12);
         scene.fadeShooter();
-        if (this.mySave && this.dive < 0) this.say('DIVE!');
+        if (this.mySave && this.dive < 0) this.say(t('penalties.dive'));
         if (v.shot) void scene.flightTo(v.shot, Math.max(0.1, v.dur - v.t));
         break;
       case 'result':
@@ -254,14 +253,14 @@ export class ShootoutScreen {
       scene.shake(10);
       haptic(30);
     } else sfx.miss();
-    if (ours) void banner(o === 'goal' ? 'GOAL!' : MISSES[o], o === 'goal' ? 'good' : 'bad', '', 1200);
+    if (ours) void banner(t(`penalties.${o}`), o === 'goal' ? 'good' : 'bad', '', 1200);
     else if (o === 'goal') {
-      const went = this.dive < 0 || this.dive > 5 ? 'You stayed put' : `You went ${ZONE_NAMES[this.dive]}`;
-      void banner('THEY SCORE', 'bad', this.mySave ? went : '', 1200);
+      const went = this.dive < 0 || this.dive > 5 ? t('penalties.stayed') : t(`penalties.went.${ZONE_KEYS[this.dive]}`);
+      void banner(t('penalties.theyScore'), 'bad', this.mySave ? went : '', 1200);
     } else {
       scene.cheer();
       if (this.mySave && o === 'saved') haptic(30);
-      void banner(o === 'saved' ? 'WHAT A SAVE!' : MISSES[o], 'good', '', 1200);
+      void banner(t(o === 'saved' ? 'penalties.save' : `penalties.${o}`), 'good', '', 1200);
     }
   }
 
@@ -277,14 +276,14 @@ export class ShootoutScreen {
     this.hudKey = key;
     const me = this.o.myTeam;
     const them = (1 - me) as Team;
-    const goals = (t: Team) => v.kicks.filter((k) => k.team === t && k.scored).length;
+    const goals = (team: Team) => v.kicks.filter((k) => k.team === team && k.scored).length;
     const each = Math.max(5, Math.ceil(v.kicks.length / 2), Math.floor(v.kick / 2) + 1);
-    const side = (t: Team, cls: string) => {
-      const mine = v.kicks.filter((k) => k.team === t);
+    const side = (team: Team, cls: string) => {
+      const mine = v.kicks.filter((k) => k.team === team);
       return h(
         'div',
-        { class: `team ${cls}`, style: `--team:${hex(this.o.kits[t].color)}` },
-        h('span', { class: 'team-name' }, this.o.nameOf(t)),
+        { class: `team ${cls}`, style: `--team:${hex(this.o.kits[team].color)}` },
+        h('span', { class: 'team-name', dir: 'auto' }, this.o.nameOf(team)),
         v.single
           ? null
           : h(
@@ -303,7 +302,7 @@ export class ShootoutScreen {
           'div',
           { class: 'score' },
           v.single ? `${this.o.score[me]} – ${this.o.score[them]}` : `${goals(me)} – ${goals(them)}`,
-          h('div', { class: 'stage-name' }, v.single ? 'PENALTY' : each > 5 ? 'SUDDEN DEATH' : 'PENALTIES'),
+          h('div', { class: 'stage-name' }, t(v.single ? 'penalties.single' : each > 5 ? 'penalties.suddenDeath' : 'penalties.title')),
         ),
         side(them, 'right'),
       ),

@@ -1,6 +1,7 @@
 // The in-match menu: change what your team plays (any time, also mid-match), resume or quit.
 // The same card, without the quit button, is used to set the team up before kick-off.
 
+import { t } from '../i18n';
 import { h } from '../ui/dom';
 import { type TacticsPanelOptions, tacticsPanel } from './tacticsPanel';
 
@@ -26,13 +27,13 @@ export function pauseMenu(o: PauseMenuOptions): PauseMenu {
       h(
         'div',
         { class: 'pause-head' },
-        h('h3', {}, o.onQuit ? 'PAUSED' : 'TACTICS'),
+        h('h3', {}, t(o.onQuit ? 'pause.title' : 'tactics.title')),
         panel.title,
         h(
           'div',
           { class: 'pause-actions' },
-          o.onQuit ? h('button', { class: 'btn ghost', id: 'quit', onclick: o.onQuit }, 'Quit') : null,
-          h('button', { class: 'btn', id: 'resume', onclick: o.onResume }, o.onQuit ? 'Resume' : 'Done'),
+          o.onQuit ? h('button', { class: 'btn ghost', id: 'quit', onclick: o.onQuit }, t('pause.quit')) : null,
+          h('button', { class: 'btn', id: 'resume', onclick: o.onResume }, t(o.onQuit ? 'pause.resume' : 'common.done')),
         ),
       ),
       panel.el,

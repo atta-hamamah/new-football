@@ -1,22 +1,11 @@
 // Picking what your team plays: three layers that work together (style, attack, defence) and any number of
 // advanced extras on top, next to a live board that plays them. Used by the pause menu and before kick-off.
 
+import { t } from '../i18n';
 import { h } from '../ui/dom';
 import { type Phase, TacticBoard } from './tacticBoard';
-import {
-  ATTACK_IDS,
-  ATTACKS,
-  DEFENCE_IDS,
-  DEFENCES,
-  type Extra,
-  EXTRA_IDS,
-  EXTRAS,
-  identityOf,
-  TACTIC_IDS,
-  TACTICS,
-  type TeamTactics,
-  toggleExtra,
-} from './tactics';
+import { blurbIn, extraName, identityOf, type Layer, nameIn } from './tacticNames';
+import { ATTACK_IDS, DEFENCE_IDS, type Extra, EXTRA_IDS, EXTRAS, TACTIC_IDS, type TeamTactics, toggleExtra } from './tactics';
 
 const icon = (body: string) =>
   `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -49,9 +38,6 @@ const ICONS: Record<string, string> = {
   sweeper: icon(`<path d="M4 21v-5h16v5M12 16V5M8.500 8.500L12 5l3.500 3.500"/>${dot(12, 2)}`),
 };
 
-/** The layers with one choice each. */
-type Layer = Exclude<keyof TeamTactics, 'extras'>;
-
 export interface TacticsPanelOptions {
   current: TeamTactics;
   colors: { mine: number; keeper: number; theirs: number };
@@ -72,17 +58,20 @@ export function tacticsPanel(o: TacticsPanelOptions): TacticsPanel {
   const title = h('div', { class: 'identity' });
   const blurb = h('p', { class: 'tac-blurb' });
   const tabs = (['attack', 'defence'] as Phase[]).map((p) =>
-    h('button', { class: 'phase', 'data-phase': p, onclick: () => show(p) }, p === 'attack' ? 'With the ball' : 'Without the ball'),
+    h(
+      'button',
+      { class: 'phase', 'data-phase': p, onclick: () => show(p) },
+      t(p === 'attack' ? 'tactics.withBall' : 'tactics.withoutBall'),
+    ),
   );
 
   const describe = (key: Layer) => {
-    const d = key === 'style' ? TACTICS[now.style] : key === 'attack' ? ATTACKS[now.attack] : DEFENCES[now.defence];
-    blurb.replaceChildren(h('b', {}, d.name), ' ', d.id === 'standard' ? `No special ${key} plan: the general style on its own.` : d.blurb);
+    blurb.replaceChildren(h('b', {}, nameIn(now, key)), ' ', blurbIn(now, key));
   };
 
   const show = (p: Phase, extra?: Extra) => {
     phase = p;
-    for (const t of tabs) t.classList.toggle('on', t.dataset.phase === p);
+    for (const tab of tabs) tab.classList.toggle('on', tab.dataset.phase === p);
     board.show(now, p, extra);
   };
 
@@ -99,12 +88,11 @@ export function tacticsPanel(o: TacticsPanelOptions): TacticsPanel {
   /** Extras are switched on and off one by one, whatever else is on. */
   const toggle = (id: Extra) => {
     now = { ...now, extras: toggleExtra(now.extras, id) };
-    const d = EXTRAS[id];
     const on = now.extras.includes(id);
     refresh();
-    blurb.replaceChildren(h('b', {}, d.name), ' ', on ? d.blurb : 'Switched off.');
+    blurb.replaceChildren(h('b', {}, extraName(id)), ' ', t(on ? `tactics.extras.${id}.blurb` : 'tactics.off'));
     // Seen best on its own side of the game: in attack or in defence.
-    show(d.phase, on ? id : undefined);
+    show(EXTRAS[id].phase, on ? id : undefined);
     o.onPick(now);
   };
 
@@ -119,11 +107,11 @@ export function tacticsPanel(o: TacticsPanelOptions): TacticsPanel {
   };
 
   const chips: HTMLButtonElement[] = [];
-  const layer = (key: keyof TeamTactics, label: string, hint: string, defs: { id: string; name: string }[]) =>
+  const layer = (key: keyof TeamTactics, defs: { id: string; name: string }[]) =>
     h(
       'div',
       { class: `layer ${key}` },
-      h('div', { class: 'layer-head' }, h('b', {}, label), h('span', {}, hint)),
+      h('div', { class: 'layer-head' }, h('b', {}, t(`tactics.layers.${key}.name`)), h('span', {}, t(`tactics.layers.${key}.hint`))),
       h(
         'div',
         { class: 'layer-row', style: `--n: ${defs.length}` },
@@ -152,27 +140,19 @@ export function tacticsPanel(o: TacticsPanelOptions): TacticsPanel {
       { class: 'layers' },
       layer(
         'style',
-        'General',
-        'how you move the ball',
-        TACTIC_IDS.map((id) => TACTICS[id]),
+        TACTIC_IDS.map((id) => ({ id, name: t(`tactics.style.${id}.name`) })),
       ),
       layer(
         'attack',
-        'Attack',
-        'how you make chances',
-        ATTACK_IDS.filter((id) => id !== 'standard').map((id) => ATTACKS[id]),
+        ATTACK_IDS.filter((id) => id !== 'standard').map((id) => ({ id, name: t(`tactics.attack.${id}.name`) })),
       ),
       layer(
         'defence',
-        'Defence',
-        'how you win it back',
-        DEFENCE_IDS.filter((id) => id !== 'standard').map((id) => DEFENCES[id]),
+        DEFENCE_IDS.filter((id) => id !== 'standard').map((id) => ({ id, name: t(`tactics.defence.${id}.name`) })),
       ),
       layer(
         'extras',
-        'Advanced',
-        'as many as you like',
-        EXTRA_IDS.map((id) => EXTRAS[id]),
+        EXTRA_IDS.map((id) => ({ id, name: extraName(id) })),
       ),
     ),
   );

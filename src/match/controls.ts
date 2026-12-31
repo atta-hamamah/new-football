@@ -8,6 +8,7 @@
 // FEVER, top right: fills up as the team plays well, and burns when it is ready to be tapped.
 // Defending a shot: push the stick toward the ball and tap any button to dive.
 
+import { type Key, t } from '../i18n';
 import { haptic } from '../ui/audio';
 import { h } from '../ui/dom';
 import { type Pt, readSwipe, type Swipe } from './swipe';
@@ -23,30 +24,30 @@ const icon = (body: string) =>
 const BALL = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="2.3" fill="currentColor" stroke="none"/>`;
 
 /** Each button: what it does with the ball, and without it (null: nothing). */
-const ACTIONS: Record<Action, { icon: string; label: string; off: { icon: string; label: string } | null }> = {
-  through: { icon: icon(BALL(12, 20) + '<path d="M12 15V4M7 9l5-5 5 5"/>'), label: 'THROUGH', off: null },
+const ACTIONS: Record<Action, { icon: string; label: Key; off: { icon: string; label: Key } | null }> = {
+  through: { icon: icon(BALL(12, 20) + '<path d="M12 15V4M7 9l5-5 5 5"/>'), label: 'controls.through', off: null },
   long: {
     icon: icon(BALL(4, 18) + '<path d="M6 13C9 5 16 5 20 13M20 7.5V13h-5.500"/>'),
-    label: 'LONG',
-    off: { icon: icon(BALL(20, 18) + '<path d="M3 7l6 4 3 5h4M3 13l3 2M3 19h9"/>'), label: 'TACKLE' },
+    label: 'controls.long',
+    off: { icon: icon(BALL(20, 18) + '<path d="M3 7l6 4 3 5h4M3 13l3 2M3 19h9"/>'), label: 'controls.tackle' },
   },
   shoot: {
     icon: icon('<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="3.200" fill="currentColor" stroke="none"/>'),
-    label: 'SHOOT',
-    off: { icon: icon('<path d="M4 9h14M14 5l4 4-4 4M20 15H6M10 19l-4-4 4-4"/>'), label: 'SWITCH' },
+    label: 'controls.shoot',
+    off: { icon: icon('<path d="M4 9h14M14 5l4 4-4 4M20 15H6M10 19l-4-4 4-4"/>'), label: 'controls.switch' },
   },
   pass: {
     icon: icon(BALL(4, 12) + '<path d="M9 12h11M15 7l5 5-5 5"/>'),
-    label: 'PASS',
-    off: { icon: icon('<path d="M4 6l6 6-6 6M12 6l6 6-6 6"/>'), label: 'CHASE' },
+    label: 'controls.pass',
+    off: { icon: icon('<path d="M4 6l6 6-6 6M12 6l6 6-6 6"/>'), label: 'controls.chase' },
   },
 };
 
 function actionButton(a: Action): HTMLButtonElement {
   const d = ACTIONS[a];
-  const b = h('button', { class: `act ${a}${d.off ? '' : ' ball-only'}`, title: d.label });
-  const face = (cls: string, f: { icon: string; label: string }) =>
-    `<span class="act-face ${cls}">${f.icon}<span class="act-label">${f.label}</span></span>`;
+  const b = h('button', { class: `act ${a}${d.off ? '' : ' ball-only'}`, title: t(d.label) });
+  const face = (cls: string, f: { icon: string; label: Key }) =>
+    `<span class="act-face ${cls}">${f.icon}<span class="act-label">${t(f.label)}</span></span>`;
   b.innerHTML = '<span class="act-ring"></span>' + face('on-ball', d) + face('off-ball', d.off ?? d);
   return b;
 }
@@ -99,18 +100,18 @@ export class Controls {
       shoot: actionButton('shoot'),
       pass: actionButton('pass'),
     };
-    this.fever = h('button', { class: 'fever-btn', id: 'fever', title: 'Fever' });
-    this.fever.innerHTML = `<span class="fever-ring"></span><span class="fever-face">${FLAME}<b>FEVER</b></span>`;
+    this.fever = h('button', { class: 'fever-btn', id: 'fever', title: t('controls.fever') });
+    this.fever.innerHTML = `<span class="fever-ring"></span><span class="fever-face">${FLAME}<b>${t('controls.fever')}</b></span>`;
     this.diveHint = h(
       'div',
       { class: 'dive-hint hidden' },
-      h('div', { class: 'dive-title' }, 'SAVE IT!'),
-      h('div', { class: 'dive-sub' }, 'Push the stick toward the ball · tap to dive'),
+      h('div', { class: 'dive-title' }, t('controls.diveTitle')),
+      h('div', { class: 'dive-sub' }, t('controls.diveHint')),
       h('div', { class: 'dive-bar' }, h('span', {})),
     );
-    this.kickHint = h('div', { class: 'kick-hint hidden' }, 'Tap PASS to kick off');
+    this.kickHint = h('div', { class: 'kick-hint hidden' });
     const zone = h('div', { class: 'stick-zone' });
-    const hint = h('div', { class: 'stick-hint' }, 'MOVE');
+    const hint = h('div', { class: 'stick-hint' }, t('controls.move'));
     this.hint = hint;
     this.el = h(
       'div',
@@ -132,7 +133,7 @@ export class Controls {
       this.feverDown = true;
       this.tapped.add('fever');
     });
-    for (const t of ['pointerup', 'pointercancel']) this.fever.addEventListener(t, () => (this.feverDown = false));
+    for (const type of ['pointerup', 'pointercancel']) this.fever.addEventListener(type, () => (this.feverDown = false));
 
     zone.addEventListener('pointerdown', (e) => {
       hint.remove();

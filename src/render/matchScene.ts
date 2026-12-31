@@ -5,6 +5,7 @@
 // A camera container then follows the action.
 
 import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
+import { isRtlText, onCanvas, t } from '../i18n';
 import { SHIRT } from '../match/tactics';
 import { BOX_DEPTH, BOX_HALF_W, DISC_R, FIREBALL, GOAL_HALF, HALF_L, HALF_W, SIX_DEPTH, SIX_HALF_W, type Team } from '../match/types';
 import { lobHeight, offstage } from '../match/passing';
@@ -758,12 +759,12 @@ export class MatchScene implements Scene {
 
   private makeCallout(text: string, color: number): Container {
     const label = new Text({
-      text,
+      text: onCanvas(text),
       style: {
         fontFamily: 'system-ui, -apple-system, Segoe UI, sans-serif',
-        fontSize: 19,
+        fontSize: isRtlText(text) ? 22 : 19,
         fontWeight: '900',
-        fontStyle: 'italic',
+        fontStyle: isRtlText(text) ? 'normal' : 'italic',
         fill: color,
         stroke: { color: 0x0b0f1a, width: 5, join: 'round' },
       },
@@ -994,13 +995,13 @@ export class MatchScene implements Scene {
     if (!tag) {
       tag = new Container();
       const label = new Text({
-        text,
+        text: onCanvas(text),
         style: {
           fontFamily: 'system-ui, -apple-system, Segoe UI, sans-serif',
-          fontSize: 13,
+          fontSize: isRtlText(text) ? 15 : 13,
           fontWeight: '800',
           fill: mine ? 0x10131c : 0xffffff,
-          letterSpacing: 0.5,
+          letterSpacing: isRtlText(text) ? 0 : 0.5,
         },
       });
       label.anchor.set(0.5);
@@ -1264,7 +1265,7 @@ export class MatchScene implements Scene {
             });
           }
         }
-        const tag = this.nameTag(p.human, mine ? 'YOU' : (this.names.get(p.human) ?? `P${p.human + 1}`), mine);
+        const tag = this.nameTag(p.human, mine ? t('match.you') : (this.names.get(p.human) ?? t('match.player', { n: p.human + 1 })), mine);
         tag.position.set(pos.x, pos.y - r - 26 - up * HOP_LIFT * 1.15);
         tag.visible = true;
         usedTags.add(p.human);

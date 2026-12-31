@@ -117,7 +117,7 @@ async function clubs(n: number): Promise<void> {
     // Level at full time: penalties, a coin toss here.
     const won = sum((r) => (r.goals[0] > r.goals[1] ? 1 : r.goals[0] === r.goals[1] ? 0.5 : 0));
     console.log(
-      `Div ${d}  ${c.name.padEnd(12)} ${sum((r) => r.goals[0]).toFixed(1)}-${sum((r) => r.goals[1]).toFixed(1)}  won ${(won * 100).toFixed(0)}%`,
+      `Div ${d}  ${c.id.padEnd(12)} ${sum((r) => r.goals[0]).toFixed(1)}-${sum((r) => r.goals[1]).toFixed(1)}  won ${(won * 100).toFixed(0)}%`,
     );
   });
   console.log(`${n} matches each, ${((Date.now() - t0) / 1000).toFixed(0)} s`);

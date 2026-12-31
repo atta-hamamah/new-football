@@ -1,5 +1,6 @@
 // Training as a Session: the match screen draws it like any match, while the lessons are set up, checked and counted here.
 
+import type { Key } from '../i18n';
 import { SimRunner, type Session } from '../match/session';
 import { MatchSim } from '../match/sim';
 import { DEFAULT_TACTICS } from '../match/tactics';
@@ -19,7 +20,7 @@ export interface Progress {
   /** How often it has worked so far. */
   done: number;
   /** Just now: it worked, or what went wrong. */
-  said: 'done' | { wrong: string } | null;
+  said: 'done' | { wrong: Key } | null;
   finished: boolean;
 }
 
@@ -100,7 +101,7 @@ export class TrainingSession implements Session {
     this.dead = over ? this.dead + DT : 0;
     const said =
       p.lesson.check({ sim: this.sim, events, input, t: this.t, n: this.n, mem: this.mem }) ??
-      (this.dead > 0.8 ? { wrong: 'Not this time. Once more from the start.' } : null);
+      (this.dead > 0.8 ? { wrong: 'coach.again' as const } : null);
     if (!said) return;
     this.wait = said === 'done' ? PRAISE : AGAIN;
     this.tell({ ...p, said, done: p.done + (said === 'done' ? 1 : 0) });

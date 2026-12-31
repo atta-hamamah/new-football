@@ -1,3 +1,4 @@
+import { setLanguage, startLanguage } from './i18n';
 import { Backdrop } from './match/backdrop';
 import { showHome } from './match/home';
 import { Stage } from './render/app';
@@ -9,7 +10,7 @@ import './ui/style.css';
 const stage = new Stage();
 
 async function boot(): Promise<void> {
-  await stage.init(document.getElementById('stage')!);
+  await Promise.all([stage.init(document.getElementById('stage')!), setLanguage(startLanguage(save.language))]);
   fullscreenOnTurn();
   stage.idle = () => stage.show(new Backdrop());
   sfx.setMuted(save.muted);

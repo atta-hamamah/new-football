@@ -67,7 +67,7 @@ describe('training', () => {
   });
 
   for (const [k, lesson] of LESSONS.entries())
-    it(`"${lesson.title}" can be done, and leads on to the next one`, () => {
+    it(`"${lesson.id}" can be done, and leads on to the next one`, () => {
       const s = new TrainingSession(k);
       let f = 0;
       for (; f < 60 * 90 && s.progress.at === k && !s.progress.finished; f++) {
@@ -82,21 +82,21 @@ describe('training', () => {
     // Straight through the back of him.
     const s = new TrainingSession(at('tackle'));
     Object.assign(s.sim.players[6], { x: 0, y: 11 });
-    expect(until(s, (_, f) => ({ long: f % 10 < 5 }))).toMatchObject({ wrong: expect.stringContaining('FOUL') });
+    expect(until(s, (_, f) => ({ long: f % 10 < 5 }))).toMatchObject({ wrong: 'lessons.tackle.foul' });
     for (let f = 0; f < 160; f++) s.update(1 / 60, NO_INPUT);
     expect(s.progress).toMatchObject({ said: null, done: 0 });
     expect(s.sim.state).toBe('play');
 
-    expect(until(new TrainingSession(at('sprint')), (q) => to(q.sim, 0, 14, 0.8))).toMatchObject({ wrong: expect.stringContaining('jog') });
+    expect(until(new TrainingSession(at('sprint')), (q) => to(q.sim, 0, 14, 0.8))).toMatchObject({ wrong: 'lessons.sprint.jog' });
     expect(until(new TrainingSession(at('through')), (_, f) => ({ mx: 0.2, my: 0.8, pass: tap(f) }))).toHaveProperty('wrong');
     expect(until(new TrainingSession(at('save')), () => ({}))).toHaveProperty('wrong');
-    expect(until(new TrainingSession(at('hop')), () => ({}))).toMatchObject({ wrong: expect.stringContaining('glows red') });
+    expect(until(new TrainingSession(at('hop')), () => ({}))).toMatchObject({ wrong: 'lessons.hop.lost' });
     // To and fro ties nobody up.
     const back = (q: TrainingSession, f: number) => {
       const m = q.sim.players[mine(q.sim).role === 6 ? 3 : 6];
       return { ...to(q.sim, m.x, m.y, 0.5), pass: tap(f) };
     };
-    expect(until(new TrainingSession(at('thread')), back)).toMatchObject({ wrong: expect.stringContaining('round him') });
+    expect(until(new TrainingSession(at('thread')), back)).toMatchObject({ wrong: 'lessons.thread.notRound' });
     expect(until(new TrainingSession(at('freekick')), (_, f) => ({ mx: 0.5, shoot: f % 80 > 30 }))).toHaveProperty('wrong');
   });
 

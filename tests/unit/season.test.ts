@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { KITS } from '../../src/match/kits';
 import { MatchSim } from '../../src/match/sim';
+import { t } from '../../src/i18n';
 import { CLUBS } from '../../src/season/clubs';
 import {
   fateOf,
@@ -147,11 +148,11 @@ describe('the clubs', () => {
 
   it('21 different ones, harder from division to division, none dressed like you, the grass or their own keeper', () => {
     const all = [...CLUBS[3], ...CLUBS[2], ...CLUBS[1]];
-    expect(new Set(all.map((c) => c.name)).size).toBe(21);
+    expect(new Set(all.map((c) => c.id)).size).toBe(21);
     const speed = all.map((c) => [0.92, 0.99, 1.06][c.difficulty] * c.pace);
     for (let k = 1; k < 21; k++) if (all[k].difficulty === all[k - 1].difficulty) expect(speed[k]).toBeGreaterThan(speed[k - 1] - 1e-9);
     for (const c of all) {
-      expect(c.name.length).toBeLessThanOrEqual(12);
+      expect(t(`clubs.${c.id}`).length).toBeLessThanOrEqual(12);
       expect(apart(c.kit.color, KITS[0].color)).toBeGreaterThan(110);
       expect(apart(c.kit.color, 0x2b8f4a)).toBeGreaterThan(80);
       expect(apart(c.kit.color, c.kit.keeper)).toBeGreaterThan(100);

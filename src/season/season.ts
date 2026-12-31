@@ -70,7 +70,6 @@ export function fixtures(s: Season, round: number): [number, number][] {
 }
 
 export const clubOf = (s: Season, team: number): Club => CLUBS[s.division][team - 1];
-export const nameOf = (s: Season, team: number): string => (team === 0 ? s.name : clubOf(s, team).name);
 
 export const finished = (s: Season): boolean => s.rounds.length >= ROUNDS;
 

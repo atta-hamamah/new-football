@@ -3,6 +3,7 @@ import { shareOut } from '../../src/match/ai/defence';
 import { pastLine, runLine } from '../../src/match/line';
 import { passTargetFor, throughBallFor } from '../../src/match/passing';
 import { MatchSim } from '../../src/match/sim';
+import { identityOf } from '../../src/match/tacticNames';
 import {
   ATTACK_IDS,
   attackShape,
@@ -12,7 +13,6 @@ import {
   type DefencePlan,
   type Extra,
   EXTRA_IDS,
-  identityOf,
   parseTactics,
   TACTIC_IDS,
   toggleExtra,
