@@ -214,6 +214,32 @@ export class Sfx {
     this.burst(0.16, 'bandpass', 1500, 0.16, 0.02, 600);
   }
 
+  /** A new piece of thread: a string is plucked, a step higher each time. */
+  pluck(n: number): void {
+    const f = 392 * Math.pow(2, [0, 3, 7, 10, 12, 15][Math.max(0, Math.min(5, n))] / 12);
+    this.tone(f, 0.55, 'triangle', 0.075);
+    this.tone(f * 2, 0.35, 'sine', 0.035, 0.01);
+  }
+
+  /** The loop draws tight round somebody: a run up the strings, and it closes. */
+  tie(): void {
+    [0, 7, 12, 15, 19].forEach((s, k) => this.tone(392 * Math.pow(2, s / 12), 0.6, 'triangle', 0.085, k * 0.045));
+    this.burst(0.35, 'bandpass', 900, 0.2, 0.05, 4200);
+    this.tone(150, 0.16, 'sine', 0.3, 0.26, 70);
+  }
+
+  /** The thread is cut. */
+  snap(): void {
+    this.tone(700, 0.16, 'triangle', 0.08, 0, 180);
+  }
+
+  /** Over a tackle: air rushing up, and a light landing. */
+  hop(): void {
+    this.burst(0.34, 'bandpass', 700, 0.24, 0.06, 2900);
+    this.tone(392, 0.3, 'sine', 0.1, 0, 988);
+    this.tone(130, 0.09, 'sine', 0.22, 0.4, 60);
+  }
+
   /** The crowd joins in with a passing move, louder the longer it goes on (0..1). */
   ole(k: number): void {
     this.burst(0.5, 'bandpass', 520, 0.22 + 0.25 * k, 0.12, 820);

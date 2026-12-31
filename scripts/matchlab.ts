@@ -44,6 +44,9 @@ export interface Report {
   fouls: [number, number];
   frees: number;
   pens: number;
+  /** Hops over a tackle, and opponents tied up in the thread, by each team. */
+  hops: [number, number];
+  ties: [number, number];
 }
 
 /** A plausible thumb: runs at goal, passes under pressure, shoots in range, chases without the ball. */
@@ -171,6 +174,8 @@ export function play(
     fouls: [0, 0],
     frees: 0,
     pens: 0,
+    hops: [0, 0],
+    ties: [0, 0],
   };
   let held = 0;
   let off = 0;
@@ -199,6 +204,8 @@ export function play(
       if (e.type === 'shot' && was === 'freekick') r.frees++;
       if (e.type === 'lunge' && sim.slideT[e.by] > 0) r.slides++;
       if (e.type === 'call' && e.kind === 'slide') r.slid++;
+      if (e.type === 'call' && e.kind === 'hop') r.hops[sim.teamOf(e.by)]++;
+      if (e.type === 'tie') r.ties[sim.teamOf(e.loop[0])] += e.men.length;
       if (e.type === 'shot') {
         r.shots[sim.teamOf(e.by)]++;
         if (e.area !== 'long') r.box++;
@@ -296,7 +303,7 @@ const f = (n: number, d = 1) => n.toFixed(d);
 export function line(label: string, r: Report): string {
   return (
     `${label.padEnd(16)} goals ${f(r.goals[0])}-${f(r.goals[1])}  shots ${f(r.shots[0])}-${f(r.shots[1])} (box ${f(r.box)})  ` +
-    `passes ${f(r.passes, 0)} done ${f((100 * r.done) / (r.done + r.cut || 1), 0)}% cut ${f(r.cut)}  tackles ${f(r.tackles)} (slides ${f(r.slid)} of ${f(r.slides)})  fever ${f(r.fevers[0])}-${f(r.fevers[1])} (${f(r.hot)} goals)  poss ${f(r.poss0 * 100, 0)}%  fouls ${f(r.fouls[0])}-${f(r.fouls[1])} (free kicks at goal ${f(r.frees)}, penalties ${f(r.pens, 2)})\n` +
+    `passes ${f(r.passes, 0)} done ${f((100 * r.done) / (r.done + r.cut || 1), 0)}% cut ${f(r.cut)}  tackles ${f(r.tackles)} (slides ${f(r.slid)} of ${f(r.slides)})  fever ${f(r.fevers[0])}-${f(r.fevers[1])} (${f(r.hot)} goals)  poss ${f(r.poss0 * 100, 0)}%  fouls ${f(r.fouls[0])}-${f(r.fouls[1])} (free kicks at goal ${f(r.frees)}, penalties ${f(r.pens, 2)})  hops ${f(r.hops[0])}-${f(r.hops[1])}  tied up ${f(r.ties[0])}-${f(r.ties[1])}\n` +
     `${''.padEnd(16)} options ${f(r.options, 2)}  gap ${f(r.pressure)}m  spell ${f(r.spell)}s  idle ${f(r.idle * 100, 0)}%  ` +
     `sprint ${f(r.sprint * 100, 0)}%  accel ${f(r.jerk)}  closest pair ${f(r.crowd)}m`
   );

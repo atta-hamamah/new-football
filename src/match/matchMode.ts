@@ -32,6 +32,8 @@ const CALLS: Record<CallKind, { text: string; color: number }> = {
   volley: { text: 'FIRST TIME!', color: 0xff8a3d },
   block: { text: 'BLOCKED!', color: 0xffffff },
   slide: { text: 'WHAT A TACKLE!', color: 0xffb03a },
+  hop: { text: 'OVER HIM!', color: 0xfff0b8 },
+  thread: { text: 'TIED HIM UP!', color: 0xc4f3ff },
 };
 /** A move of this many passes gets the crowd going. */
 const OLE = 5;
@@ -40,7 +42,7 @@ const OLE = 5;
 function slideReaches(me: PlayerView, o: PlayerView | null): boolean {
   if (!o || o.team === me.team || o.role === 0) return false;
   const on = (o.sprinting ? 10 : 5) * SLIDE_TIME;
-  return Math.hypot(o.x + o.fx * on - me.x, o.y + o.fy * on - me.y) < 4.8;
+  return Math.hypot(o.x + o.fx * on - me.x, o.y + o.fy * on - me.y) < 5.2;
 }
 
 /** A list of tactics short enough for the strip under the score. */
@@ -81,6 +83,8 @@ export class MatchMode implements Scene {
   private readonly stats = new MatchStats();
   private noteT = 0;
   private introduced = false;
+  /** How many of my team are on the thread. */
+  private spun = 0;
   private lastView: ViewState | null = null;
   private lastCharge = -1;
   private frame = 0;
@@ -316,6 +320,11 @@ export class MatchMode implements Scene {
     if (grew && st.streak >= OLE && st.team === me) sfx.ole(Math.min(1, (st.streak - OLE) / 6));
     // The crowd rises as the ball nears either goal.
     sfx.tension(v.state === 'duel' || v.fever[0].left > 0 || v.fever[1].left > 0 ? 1.6 : Math.max(0, (Math.abs(v.ball.y) - 10) / 20));
+    // Every thread is a note higher than the last; cut, and the tune is over.
+    const spun = v.players[v.thread[0]?.i]?.team === me ? v.thread.length : 0;
+    if (spun > this.spun) sfx.pluck(spun - 2);
+    if (this.spun > 2 && !spun && v.ball.owner >= 0 && v.players[v.ball.owner].team !== me) sfx.snap();
+    this.spun = spun;
     const was = this.lastView?.tactics;
     if (was && v.state !== 'ended') {
       const them = (1 - me) as Team;
@@ -353,6 +362,20 @@ export class MatchMode implements Scene {
       case 'whistle':
         sfx.whistle(e.long);
         break;
+      case 'pass':
+        this.scene.spin(e.from);
+        break;
+      case 'tie': {
+        this.scene.tie(e.loop, e.men);
+        sfx.tie();
+        const mine = e.men.find((i) => v.players[i].human === this.session.mySlot);
+        if (v.players[e.loop[0]].team === me) haptic(30);
+        else if (mine !== undefined) {
+          haptic(35);
+          this.scene.callout(mine, 'TIED UP!', 0xffa9c0);
+        }
+        break;
+      }
       case 'steal':
         sfx.tackle();
         this.scene.impact(v.ball.x, v.ball.y);
@@ -397,6 +420,11 @@ export class MatchMode implements Scene {
           this.scene.ghost(e.by);
           sfx.swish();
           if (v.players[e.by].human === this.session.mySlot) haptic(15);
+        }
+        if (e.kind === 'hop') {
+          this.scene.hop(e.by);
+          sfx.hop();
+          if (v.players[e.by].human === this.session.mySlot) haptic(25);
         }
         if (e.kind === 'slide') {
           this.scene.shake(5);

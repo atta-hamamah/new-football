@@ -211,7 +211,7 @@ export function nearestOpponent(sim: MatchSim, i: number): { j: number; d: numbe
   let d = Infinity;
   for (let k = 0; k < sim.players.length; k++) {
     const q = sim.players[k];
-    if (q.team === p.team || q.stun > 0) continue;
+    if (q.team === p.team || q.stun > 0 || sim.tied[k] > 0) continue;
     const dd = Math.hypot(q.x - p.x, q.y - p.y);
     if (dd < d) {
       d = dd;

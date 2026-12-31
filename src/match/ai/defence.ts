@@ -17,10 +17,10 @@ import { type AiMove, clamp, dist, has, type Pt, readTime, seek, skillOf, type T
 const CONTAIN = 2.35;
 /** Seconds an opponent can be past the line before somebody goes with him. */
 const LINGER = 0.9;
-/** A lunge: crouch, then this fast for this long. */
-export const WINDUP = 0.16;
+/** A lunge: crouch (easy to hard: the warning to get out of the way, or over him), then this fast for this long. */
+const WINDUP = [0.32, 0.27, 0.21];
 export const LUNGE = 0.24;
-const LUNGE_SPEED = 15.2;
+export const LUNGE_SPEED = 16.2;
 
 /**
  * How rash they are, easy to hard: the chance (every tick) of going in from behind when there is nothing else on.
@@ -95,7 +95,10 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
 
   // --- who hunts, who covers ---
   const humanNear = o
-    ? P.some((q, i) => q.team === team && q.human >= 0 && q.stun <= 0 && sim.down[i] <= 0 && Math.hypot(q.x - o.x, q.y - o.y) < 8)
+    ? P.some(
+        (q, i) =>
+          q.team === team && q.human >= 0 && q.stun <= 0 && sim.down[i] <= 0 && sim.tied[i] <= 0 && Math.hypot(q.x - o.x, q.y - o.y) < 8,
+      )
     : false;
   const engaged = swarm || danger || trapped || bt.y < def.engage;
   plan.press = engaged;
@@ -132,6 +135,8 @@ export function planDefence(sim: MatchSim, team: Team, plan: TeamPlan): void {
       if (r <= 2 && bt.y > -4) s += 0.35;
       // Least of all when he is all that stands between one of theirs and our goal.
       if (r <= 2 && !danger && loose(me)) s += 1.3;
+      // Tied up: somebody else will have to.
+      if (sim.tied[base + r] > 0) s += 2.5;
       ranked.push({ r, s });
     }
     ranked.sort((x, y) => x.s - y.s);
@@ -354,11 +359,16 @@ export function hunt(sim: MatchSim, i: number, rank: number): AiMove {
   const blind = o.fx * (p.x - o.x) + o.fy * (p.y - o.y) < -0.3 * d;
   // Through the back of him is a foul: he waits for a better moment, unless the red mist comes down.
   const behind = foulFrom(p, o);
-  const open = o.protect <= 0.1 && p.tackleCd <= 0 && br.recover <= 0 && (!behind || sim.rng.chance(RASH[diff] * (o.human >= 0 ? 6 : 1)));
+  const open =
+    o.protect <= 0.1 &&
+    p.tackleCd <= 0 &&
+    sim.tied[i] <= 0 &&
+    br.recover <= 0 &&
+    (!behind || sim.rng.chance(RASH[diff] * (o.human >= 0 ? 6 : 1)));
   // He has gone past him and is getting away: one desperate slide, which as often as not takes the man.
   if (o.human >= 0 && behind && d > 1.9 && d < 3.4 && speedO > 4.5 && o.protect <= 0.1 && sim.rng.chance(SLIDE_RASH[diff])) sim.slide(i);
   if (open && d < 3.1 && (goalSide || blind) && br.contain > br.patience * (blind ? 0.5 : 1)) {
-    br.windup = WINDUP;
+    br.windup = WINDUP[diff];
     return { vx: p.vx * 0.5, vy: p.vy * 0.5, look: o };
   }
 

@@ -145,7 +145,20 @@ export const NO_INPUT: Input = {
 };
 
 /** Moments worth a shout over the player: a give-and-go, a cut past a tackle, winning it straight back... */
-export const CALL_KINDS = ['onetwo', 'overlap', 'through', 'cut', 'intercept', 'winback', 'tackle', 'volley', 'block', 'slide'] as const;
+export const CALL_KINDS = [
+  'onetwo',
+  'overlap',
+  'through',
+  'cut',
+  'intercept',
+  'winback',
+  'tackle',
+  'volley',
+  'block',
+  'slide',
+  'hop',
+  'thread',
+] as const;
 export type CallKind = (typeof CALL_KINDS)[number];
 
 export type MatchEvent =
@@ -160,6 +173,8 @@ export type MatchEvent =
   | { type: 'fever'; team: Team }
   | { type: 'call'; by: number; kind: CallKind }
   | { type: 'foul'; by: number; on: number; penalty: boolean }
+  /** The players of a loop of thread that has just closed, in order (the last one has the ball), and who is tied up in it. */
+  | { type: 'tie'; loop: number[]; men: number[] }
   | { type: 'bounce' };
 
 /** Goal y for the goal a team attacks. */

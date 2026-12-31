@@ -10,6 +10,7 @@ import type { MatchSim } from '../sim';
 import { runLine } from '../line';
 import { PASS_SPEED, SPRINT, STRIDE, toTeam, WALK } from '../sim';
 import { type AttackShape, attackShape, DEFENCES, type Job } from '../tactics';
+import { wouldTie } from '../thread';
 import { DT, HALF_L, HALF_W, PLAYERS_PER_TEAM, type Team } from '../types';
 import {
   type AiMove,
@@ -24,6 +25,7 @@ import {
   type RunKind,
   seek,
   holdRun,
+  skillOf,
   type TeamPlan,
 } from './common';
 
@@ -115,6 +117,8 @@ export function bestPass(sim: MatchSim, i: number): PassOption {
     if (lt.y > HALF_L - 9 && Math.abs(lt.x) < 8 && open > 1.8) worth += 2.5;
     // Straight back where it came from goes nowhere, unless he is on the move for it.
     if (j === sim.lastPasser && !running) worth -= 1;
+    // It would close the thread round somebody.
+    if (wouldTie(sim.players, sim.thread.knots, i, j)) worth += [0.6, 1.4, 2.4][skillOf(sim, team)];
     const clear = passClearance(sim, foes, p.x + p.fx * 0.9, p.y + p.fy * 0.9, to.x, to.y);
     const score =
       Math.min(open, 6) * 0.75 + worth - Math.max(0, d - 22) * 0.4 - (d < 4 ? 2.5 : 0) - (clear < 0 ? 8 : clear < 1 ? (1 - clear) * 2 : 0);

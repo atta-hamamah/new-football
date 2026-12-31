@@ -31,26 +31,31 @@ Landscape; you always attack to the right.
 - Four buttons in a diamond, like a console pad: **PASS** at the bottom, **SHOOT** on the left, **LONG** on the right, **THROUGH** on top.
 - **PASS**: a ground pass to the nearest teammate the stick points at (no direction → nearest of all). Teammates off screen show as numbered markers on the edge, pointing at them.
 - **THROUGH**: into the space ahead of a teammate, who runs onto it (the button lights up when one is away and would win the race to it). **LONG**: over the top to the far one that way; nobody can touch it until it lands. Hold either to see where it will go, let go to play it.
-- Without the ball the buttons change: **SWITCH** (SHOOT) takes the player nearest the ball, and holding **CHASE** (PASS) hunts it down, cutting across the path of the man who has it. **TACKLE** (LONG) is a sliding tackle: your player throws himself a short way (under 4 m) at the ball. If he gets there it is his and the other man is left standing; if he misses he is on the ground, hardly moving, for about a second. The button glows when he is close enough; a cut, timed right, still beats him.
+- Without the ball the buttons change: **SWITCH** (SHOOT) takes the player nearest the ball, and holding **CHASE** (PASS) hunts it down, cutting across the path of the man who has it. **TACKLE** (LONG) is a sliding tackle: your player throws himself a short way (about 4 m) at the ball. If he gets there it is his and the other man is left standing; if he misses he is on the ground, hardly moving, for about a second. The button glows when he is close enough; a cut or a hop, timed right, still beats him.
 - **SHOOT**: hold to power up, release to shoot. The longer you hold, the faster the ball, and the less time the keeper has. **Full power = 🔥 fireball.**
 - Aiming: the held stick picks the target. Push up for the top post, down for the bottom post, centred (or straight ahead) for the middle. Push it to the edge to shoot high. You can't shoot from your own half.
 - **Bending it**: drag from SHOOT instead of just pressing it, and the shot curves to the left or the right, the way your finger did. It is always one gentle curve, never more than about 1.8 m sideways from 16 m. The drag points at the post (straight at goal, it curls in to the far side); power and height work as for any shot. A curved shot can go round a man in its way and is a little harder for the keeper to read. Drag from LONG for a long through ball: over the top, curving the same way, into space for a runner. The line on the pitch shows where it will go before you let go. A plain press of either works as always.
 - Shot rules: outside the box the keeper must guess the side; weak shots from range are always saved, and so are shots down the middle (unless it's a fireball). The computer's keeper on Easy and Normal is not that safe: he reads fewer shots, and now and then lets one of those in too. Inside the box he must guess side _and_ height. In the six-yard box it always goes in. A defender standing right in the path of a shot blocks it (not a fireball, not in the six-yard box), so work a yard first.
 - Beating a man: a computer defender holds you up, then glows red and lunges. Flick the stick back against your run to **cut** the ball away from him: a missed lunge leaves him off balance.
+- **The hop**: flick the stick (any way) just before a sliding tackle or a lunge gets to you, and you go over it with the ball and burst away. It only works in the last third of a second. Wasted near an opponent, the next flick does not count for half a second, so wriggling does not help. The red glow is the cue: computer defenders crouch for 0.32 s on Easy, 0.27 s on Normal and 0.21 s on Hard. A person gives no such warning: read him. It does not help against somebody who simply runs up and touches you.
 - The ring and dashes show who PASS would find. Teammates sending out green rings are calling for it; a gold streak is a run in behind.
 - When they shoot at you: push the stick toward the ball (to the edge for a high dive) and tap a button to dive. If you don't tap in time, the keeper dives where your stick points.
 - Keyboard: `WASD`/arrows to move, `Shift` to sprint, `J`/`Space` to pass, hold `K` to shoot, `L` long ball (sliding tackle without the ball), `I` through ball, `F` fever.
 
+### The thread
+
+Every pass that finds its man leaves a thread between the two players. It moves with them, fades after 5 seconds, and snaps if they get more than 19 m apart or lose the ball. Close a loop round an opponent (three quick passes in a triangle, or four or five in a bigger ring) and he is tied up for 1.8 seconds: he crawls, and can't tackle. A loop holds two men at most, never the keeper. When your next pass would close one, its missing side is dotted in; point at that teammate and the loop lights up. Both sides have it, and better computer teams look for it. Tied up yourself? **SWITCH** takes a teammate who is free.
+
 ### Fouls
 
-A tackle is a foul only when it starts from **behind** the man (within 55° of his back) and **not close** to him (more than 1.8 m), and gets him but not the ball: a free kick where it happened, or a penalty in the box. Close to him, from the side or from the front it never is. TACKLE turns red when it would be one. Expect two or three a match, both sides together. Computer players mostly wait for a better moment, but not always. The clock stands still until play goes on.
+A tackle is a foul only when it starts from **behind** the man (within 55° of his back) and **not close** to him (more than 2.3 m), and gets him but not the ball: a free kick where it happened, or a penalty in the box. Close to him, from the side or from the front it never is. TACKLE turns red when it would be one. Expect two or three a match, both sides together. Computer players mostly wait for a better moment, but not always. The clock stands still until play goes on.
 
 - **Free kick**: everyone else stands 7 m off. Near goal there is a wall of two or three: bend the ball round it (drag from SHOOT) or push the stick to the edge and shoot over it, not quite at full power. A plain shot along the ground hits it. PASS, LONG and THROUGH work too. After 12 seconds it is played for you.
 - **Penalty**: one kick, the same as in a shootout. In, and the other side kicks off; saved or missed, and the keeper has the ball.
 
 ### Training
 
-_New here? Learn to play_ on the home screen: fifteen short exercises, one for every button and move, with only the players each one needs. The button it is about lights up; if it goes wrong the coach says why and sets it up again. Any of them can be skipped.
+_New here? Learn to play_ on the home screen: seventeen short exercises, one for every button and move, with only the players each one needs. The button it is about lights up; if it goes wrong the coach says why and sets it up again. Any of them can be skipped.
 
 ### Passes find their man
 
@@ -62,7 +67,7 @@ Eight teams, seven matches of three minutes: everyone plays everyone once, and t
 
 ### Fever
 
-Playing well fills the flame at the top right: passes (more in a long move, next to nothing to and fro between two players), tackles, interceptions, cuts, give-and-goes, saves, and a little for conceding. When it burns, tap it (`F` on a keyboard): for six seconds the whole team runs faster without tiring and every shot is a fireball. It ends when somebody scores. The other side has one too: a flame by their name means it is ready.
+Playing well fills the flame at the top right: passes (more in a long move, next to nothing to and fro between two players), tackles, interceptions, cuts, hops, tying somebody up, give-and-goes, saves, and a little for conceding. When it burns, tap it (`F` on a keyboard): for six seconds the whole team runs faster without tiring and every shot is a fireball. It ends when somebody scores. The other side has one too: a flame by their name means it is ready.
 
 ### Penalties
 

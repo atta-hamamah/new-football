@@ -4,7 +4,7 @@
 import { MAX_BEND } from '../match/swipe';
 import type { Input, Team } from '../match/types';
 
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 
 export const enum Msg {
   Hello = 1,

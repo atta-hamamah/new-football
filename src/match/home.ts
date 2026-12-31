@@ -157,6 +157,14 @@ const HOW_TO: [string, string][] = [
     'Left thumb runs, past the edge sprints. PASS goes to the teammate shown, THROUGH into space for a runner, LONG over the top. SHOOT: hold for power, aim with the stick. Flick back against your run to cut past a man.',
   ],
   [
+    'Hop over him',
+    'When a defender dives in (the computer glows red first), flick the stick any way at the last moment: you hop over him with the ball and burst away. Too early or too late and he has it.',
+  ],
+  [
+    'The thread',
+    'Every short pass leaves a glowing thread between two players. Close a loop round an opponent, three quick passes in a triangle, and he is tied up: slow, and no tackles, for nearly two seconds. Dots show the pass that would close it. Lose the ball and the thread snaps. If it is you who is tied up, tap SWITCH.',
+  ],
+  [
     'Bend it',
     'Drag from SHOOT and the shot curves, left or right, the way you drew it. Drag from LONG for a long through ball that curves too.',
   ],
@@ -174,7 +182,7 @@ const HOW_TO: [string, string][] = [
   ],
   [
     'Fever',
-    'Passing moves, tackles and cuts fill the flame. When it burns, tap it: six seconds of extra speed, and every shot is a fireball.',
+    'Passing moves, tackles, cuts and hops fill the flame. When it burns, tap it: six seconds of extra speed, and every shot is a fireball.',
   ],
   [
     'Level at full time?',

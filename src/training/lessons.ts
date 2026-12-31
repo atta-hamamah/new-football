@@ -177,6 +177,36 @@ export const LESSONS: readonly Lesson[] = [
     },
   },
   {
+    id: 'thread',
+    title: 'The thread',
+    text: 'Every pass leaves a thread. Pass to one teammate, from him to the other, and back to the first: tie the defender up!',
+    point: 'pass',
+    times: 1,
+    setUp: (sim) =>
+      stage(
+        sim,
+        [
+          [6, 0, -8],
+          [3, -8, 3],
+          [4, 8, 3],
+          [foe(6), 0, -0.5],
+        ],
+        6,
+      ),
+    check: (t) => {
+      const { sim, mem } = t;
+      if (has(t, 'tie')) return 'done';
+      // Only the one with the ball moves: the others hold the shape.
+      for (const i of [3, 4, 6]) if (i !== me(sim).role) sim.statues.add(i);
+      wake(sim, me(sim).role);
+      if (sim.ball.owner >= N) return { wrong: 'He got it. Pass round him, not through him.' };
+      const n = sim.thread.knots.length;
+      if (n >= 4) return { wrong: 'Not round him. To one, from him to the other, and back to the first.' };
+      if (n >= 2) mem.spun = 1;
+      return mem.spun && n < 2 ? { wrong: 'Too slow: the thread has faded. Three quick passes!' } : null;
+    },
+  },
+  {
     id: 'shoot',
     title: 'SHOOT',
     text: 'Hold SHOOT for power. Point the stick at a corner, away from the keeper, and let go. Score!',
@@ -228,6 +258,31 @@ export const LESSONS: readonly Lesson[] = [
     check: (t) => {
       if (called(t, 'cut')) return 'done';
       return t.sim.ball.owner >= N ? { wrong: 'He got it. Flick back before you reach him.' } : null;
+    },
+  },
+  {
+    id: 'hop',
+    title: 'Hop',
+    text: 'Wait for the defender. When he glows red he is about to dive in: flick the stick, any way you like, and you hop over him.',
+    point: 'stick',
+    times: 2,
+    setUp: (sim, n) =>
+      stage(
+        sim,
+        [
+          [6, 0, -6],
+          [foe(6), side(n) * 1.5, 1],
+        ],
+        6,
+        [foe(6)],
+      ),
+    check: (t) => {
+      const { sim } = t;
+      if (called(t, 'hop')) return 'done';
+      if (sim.ball.owner < N) return null;
+      return sim.humans.get(0)!.flickCd > 0
+        ? { wrong: 'Too soon! Wait until he glows red, then flick.' }
+        : { wrong: 'He got it. The moment he glows red, flick the stick.' };
     },
   },
   {

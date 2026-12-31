@@ -4,8 +4,9 @@
 import type { Outcome } from '../shootout/resolve';
 import { OUTCOMES as KICK_OUTCOMES, PHASES, type ShootoutView } from '../shootout/shootout';
 import type { MatchSim } from './sim';
+import { type Knot, THREAD_LIFE } from './thread';
 import { ATTACK_IDS, DEFAULT_TACTICS, DEFENCE_IDS, EXTRA_IDS, TACTIC_IDS, type TeamTactics } from './tactics';
-import { CALL_KINDS, type MatchEvent, type MatchState, type ShotArea, type Team } from './types';
+import { CALL_KINDS, type MatchEvent, type MatchState, PLAYERS_PER_TEAM, type ShotArea, type Team } from './types';
 
 export interface PlayerView {
   x: number;
@@ -24,6 +25,9 @@ export interface PlayerView {
   /** In a sliding tackle, or on the ground after missing with one. */
   sliding: boolean;
   down: boolean;
+  /** Hopping over a tackle; tied up in the thread. */
+  hopping: boolean;
+  tied: boolean;
   /** Shot charge 0..1 while a human holds SHOOT, else -1. */
   charge: number;
 }
@@ -61,6 +65,8 @@ export interface ViewState {
   kickoffTeam: Team;
   ball: { x: number; y: number; z: number; owner: number };
   players: PlayerView[];
+  /** The thread between those who have passed to each other, oldest first (see thread.ts); `age` 0..1 of its life. */
+  thread: Knot[];
   duel: DuelView | null;
   /** Penalties after a draw (kept when they are over). */
   shootout: ShootoutView | null;
@@ -93,8 +99,12 @@ export function viewFromSim(sim: MatchSim): ViewState {
       lunging: p.human < 0 && (sim.brain[i].windup > 0 || sim.brain[i].lunge > 0),
       sliding: sim.slideT[i] > 0,
       down: sim.down[i] > 0 && sim.ball.owner !== i,
+      hopping: sim.hopT[i] > 0,
+      tied: sim.tied[i] > 0,
       charge: sim.chargeOf(i),
     })),
+    // One man alone is not a thread yet.
+    thread: sim.thread.knots.length > 1 ? sim.thread.knots.map((k) => ({ i: k.i, age: k.age / THREAD_LIFE })) : [],
     duel:
       d && (sim.state === 'duel' || sim.state === 'goal')
         ? {
@@ -130,6 +140,8 @@ const AREAS: ShotArea[] = ['own', 'long', 'danger', 'impossible'];
 const OUTCOMES = [null, 'goal', 'saved'] as const;
 const HEADER = 32;
 const PER_PLAYER = 7;
+/** Bits for what a player is doing; which human he is comes above them. */
+const FLAGS = 256;
 
 const EVENT_TYPES: MatchEvent['type'][] = [
   'kick',
@@ -144,6 +156,7 @@ const EVENT_TYPES: MatchEvent['type'][] = [
   'call',
   'fever',
   'foul',
+  'tie',
 ];
 
 function encodeEvent(e: MatchEvent): [number, number, number] {
@@ -163,6 +176,13 @@ function encodeEvent(e: MatchEvent): [number, number, number] {
       return [t, e.by, CALL_KINDS.indexOf(e.kind)];
     case 'foul':
       return [t, e.by, e.on + (e.penalty ? 100 : 0)];
+    case 'tie':
+      // The loop as digits, 1 to 7 for each role; and a bit for everybody caught in it, below the team.
+      return [
+        t,
+        e.loop.reduce((n, i) => n * 8 + (i % PLAYERS_PER_TEAM) + 1, 0),
+        e.men.reduce((n, i) => n | (1 << i), e.loop[0] >= PLAYERS_PER_TEAM ? 1 << 14 : 0),
+      ];
     case 'shot':
       return [t, e.by, AREAS.indexOf(e.area)];
     case 'goal':
@@ -192,6 +212,11 @@ function decodeEvent(t: number, a: number, b: number, v: ViewState): MatchEvent 
       return { type: 'call', by: a, kind: CALL_KINDS[b] ?? 'tackle' };
     case 'foul':
       return { type: 'foul', by: a, on: b % 100, penalty: b >= 100 };
+    case 'tie': {
+      const loop: number[] = [];
+      for (let n = a; n > 0; n = Math.floor(n / 8)) loop.unshift((n % 8) - 1 + (b & (1 << 14) ? PLAYERS_PER_TEAM : 0));
+      return { type: 'tie', loop, men: v.players.map((_, i) => i).filter((i) => b & (1 << i)) };
+    }
     case 'shot':
       return { type: 'shot', by: a, area: AREAS[b] };
     case 'goal':
@@ -270,7 +295,7 @@ function decodeShootout(f: Float32Array): ShootoutView | null {
 export function encodeSnapshot(v: ViewState, events: readonly MatchEvent[]): Float32Array {
   const n = v.players.length;
   const pens = encodeShootout(v.shootout);
-  const out = new Float32Array(HEADER + n * PER_PLAYER + 1 + events.length * 3 + pens.length);
+  const out = new Float32Array(HEADER + n * PER_PLAYER + 1 + v.thread.length + 1 + events.length * 3 + pens.length);
   const d = v.duel;
   out.set([
     v.tick,
@@ -309,10 +334,20 @@ export function encodeSnapshot(v: ViewState, events: readonly MatchEvent[]): Flo
   let o = HEADER;
   for (const p of v.players) {
     const flags =
-      (p.sprinting ? 1 : 0) | (p.calling ? 2 : 0) | (p.running ? 4 : 0) | (p.lunging ? 8 : 0) | (p.sliding ? 16 : 0) | (p.down ? 32 : 0);
-    out.set([p.x, p.y, p.fx, p.fy, p.team * 8 + p.role, (p.human + 1) * 64 + flags, p.charge], o);
+      (p.sprinting ? 1 : 0) |
+      (p.calling ? 2 : 0) |
+      (p.running ? 4 : 0) |
+      (p.lunging ? 8 : 0) |
+      (p.sliding ? 16 : 0) |
+      (p.down ? 32 : 0) |
+      (p.hopping ? 64 : 0) |
+      (p.tied ? 128 : 0);
+    out.set([p.x, p.y, p.fx, p.fy, p.team * 8 + p.role, (p.human + 1) * FLAGS + flags, p.charge], o);
     o += PER_PLAYER;
   }
+  // Who, and how old in what is left of the number.
+  out[o++] = v.thread.length;
+  for (const k of v.thread) out[o++] = k.i + Math.min(0.999, k.age);
   out[o++] = events.length;
   for (const e of events) {
     out.set(encodeEvent(e), o);
@@ -351,6 +386,7 @@ export function decodeSnapshot(f: Float32Array): { view: ViewState; events: Matc
         }
       : null,
     players: [],
+    thread: [],
     shootout: null,
     tactics: [unpackTactics(f[25]), unpackTactics(f[26])],
     fever: [
@@ -369,17 +405,21 @@ export function decodeSnapshot(f: Float32Array): { view: ViewState; events: Matc
       fy: f[o + 3],
       team: Math.floor(tr / 8) as Team,
       role: tr % 8,
-      human: Math.floor(hs / 64) - 1,
+      human: Math.floor(hs / FLAGS) - 1,
       sprinting: (hs & 1) !== 0,
       calling: (hs & 2) !== 0,
       running: (hs & 4) !== 0,
       lunging: (hs & 8) !== 0,
       sliding: (hs & 16) !== 0,
       down: (hs & 32) !== 0,
+      hopping: (hs & 64) !== 0,
+      tied: (hs & 128) !== 0,
       charge: f[o + 6],
     });
     o += PER_PLAYER;
   }
+  const nk = f[o++];
+  for (let k = 0; k < nk; k++, o++) view.thread.push({ i: Math.floor(f[o]), age: f[o] % 1 });
   const ne = f[o++];
   const events: MatchEvent[] = [];
   for (let i = 0; i < ne; i++, o += 3) events.push(decodeEvent(f[o], f[o + 1], f[o + 2], view));

@@ -25,6 +25,9 @@ export class Backdrop implements Scene {
   update(dt: number): void {
     for (const e of this.runner.advance(dt, () => this.none)) {
       if (e.type === 'goal') this.scene.scorer = this.runner.sim.lastGoal?.by ?? -1;
+      else if (e.type === 'pass') this.scene.spin(e.from);
+      else if (e.type === 'tie') this.scene.tie(e.loop, e.men);
+      else if (e.type === 'call' && e.kind === 'hop') this.scene.hop(e.by);
     }
     if (this.runner.sim.state === 'ended' || this.runner.sim.state === 'shootout') this.runner.reset();
     this.scene.view = this.runner.view();

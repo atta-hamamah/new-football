@@ -38,7 +38,10 @@ export function carrierThink(sim: MatchSim, i: number): AiMove {
       // Square of him, whichever way is nearer their goal and inside the pitch.
       const up = team === 0 ? 1 : -1;
       const s = Math.sign(dx * up - Math.sign(p.x) * 0.3) || 1;
-      if (sim.cut(i, -dy * s * 0.9 + dx * 0.2, dx * s * 0.9 + dy * 0.2)) return { vx: p.vx, vy: p.vy };
+      const [wx, wy] = [-dy * s * 0.9 + dx * 0.2, dx * s * 0.9 + dy * 0.2];
+      // Left it late: over the top of it instead, if he is any good.
+      if (sim.tackleDue(i) < 0.16 && sim.rng.chance([0.25, 0.4, 0.55][skill]) && sim.hop(i, wx, wy)) return { vx: p.vx, vy: p.vy };
+      if (sim.cut(i, wx, wy)) return { vx: p.vx, vy: p.vy };
     }
   }
 
@@ -136,8 +139,8 @@ function dribble(sim: MatchSim, i: number, pt: { x: number; y: number }, wings: 
   for (const u of DIRS) {
     let s = (u.x * gx + u.y * gy) * 1.3 + (u.x * p.fx + u.y * p.fy) * 0.55;
     let room = 9;
-    for (const e of sim.players) {
-      if (e.team === team || e.stun > 0) continue;
+    for (const [k, e] of sim.players.entries()) {
+      if (e.team === team || e.stun > 0 || sim.tied[k] > 0) continue;
       const ex = e.x + e.vx * 0.25;
       const ey = e.y + e.vy * 0.25;
       const d2 = Math.hypot(ex - (p.x + u.x * 2.2), ey - (p.y + u.y * 2.2));

@@ -13,6 +13,7 @@ import { type AiMove, chaseFor, clamp, has, seek, skillOf, holdRun, type TeamPla
 import { closeDown, hunt, lungeMove, planDefence } from './defence';
 
 export { bestPass, onPass, type PassOption } from './attack';
+export { LUNGE_SPEED } from './defence';
 export { type AiMove, type Brain, newBrain, newPlan, type RunKind, type TeamPlan } from './common';
 
 /** The team's plan, re-made when it is stale or possession changes. Harder computer teams react sooner. */

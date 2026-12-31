@@ -25,9 +25,15 @@ const PUPIL: Record<string, (s: TrainingSession, f: number) => Partial<Input>> =
   pass: (s, f) => ({ ...to(s.sim, s.sim.players[4].x, s.sim.players[4].y, 0.5), pass: tap(f) }),
   long: (_, f) => ({ mx: 0.35, my: 0.8, long: f % 60 > 40 }),
   through: (_, f) => ({ mx: 0.1, my: 0.5, through: f % 60 > 40 }),
+  thread: (s, f) => {
+    const next: Record<number, number> = { 6: 3, 3: 4, 4: 6 };
+    const q = s.sim.players[next[mine(s.sim).role]];
+    return { ...to(s.sim, q.x, q.y, 0.5), pass: tap(f) };
+  },
   shoot: (_, f) => ({ mx: f % 200 < 100 ? 0.8 : -0.8, my: 0.2, shoot: f % 70 > 25 }),
   bend: (_, f) => ({ sx: 0.12, sy: 1, bend: MAX_BEND, shoot: f % 70 > 25 }),
   cut: (_, f) => ({ mx: f < 30 ? 0.9 : -0.9 }),
+  hop: (s) => (s.sim.brain[13].windup > 0 && s.sim.brain[13].windup < 0.12 ? { mx: 0.9 } : { my: 0.3 }),
   chase: () => ({ pass: true }),
   switch: (_, f) => ({ shoot: tap(f) }),
   tackle: (s, f) => {
@@ -84,6 +90,13 @@ describe('training', () => {
     expect(until(new TrainingSession(at('sprint')), (q) => to(q.sim, 0, 14, 0.8))).toMatchObject({ wrong: expect.stringContaining('jog') });
     expect(until(new TrainingSession(at('through')), (_, f) => ({ mx: 0.2, my: 0.8, pass: tap(f) }))).toHaveProperty('wrong');
     expect(until(new TrainingSession(at('save')), () => ({}))).toHaveProperty('wrong');
+    expect(until(new TrainingSession(at('hop')), () => ({}))).toMatchObject({ wrong: expect.stringContaining('glows red') });
+    // To and fro ties nobody up.
+    const back = (q: TrainingSession, f: number) => {
+      const m = q.sim.players[mine(q.sim).role === 6 ? 3 : 6];
+      return { ...to(q.sim, m.x, m.y, 0.5), pass: tap(f) };
+    };
+    expect(until(new TrainingSession(at('thread')), back)).toMatchObject({ wrong: expect.stringContaining('round him') });
     expect(until(new TrainingSession(at('freekick')), (_, f) => ({ mx: 0.5, shoot: f % 80 > 30 }))).toHaveProperty('wrong');
   });
 

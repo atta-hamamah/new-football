@@ -4,11 +4,12 @@
 import { Rng } from '../core/rng';
 import { type Zone, ZONES } from '../duel/goal';
 import { Shootout } from '../shootout/shootout';
-import { type AiMove, aiThink, bestPass, type Brain, newBrain, newPlan, onPass, type RunKind, type TeamPlan } from './ai';
+import { type AiMove, aiThink, bestPass, type Brain, LUNGE_SPEED, newBrain, newPlan, onPass, type RunKind, type TeamPlan } from './ai';
 import { Fever, FEVER_SPEED } from './fever';
 import { pastLine, runLine } from './line';
 import { lobTime, offstage, passTargetFor, throughBallFor } from './passing';
 import { alongBend, MAX_BEND, postOf, postX, swipeIn } from './swipe';
+import { caughtIn, Thread, TIE_SLOW, TIE_TIME } from './thread';
 import { ATTACK_IDS, ATTACKS, DEFAULT_TACTICS, DEFENCE_IDS, EXTRA_IDS, type TeamTactics } from './tactics';
 import {
   attackGoalY,
@@ -108,12 +109,12 @@ const TIRE = 6;
 const REST = 9;
 /**
  * The sliding tackle (LONG without the ball): he throws himself at the ball, this fast at first and at the end, for
- * this long (seconds), with a leg out in front (m). About 3.5 m in all.
+ * this long (seconds), with a leg out in front (m). About 4 m in all.
  */
-const SLIDE_FAST = 15.5;
-const SLIDE_SLOW = 8.5;
+const SLIDE_FAST = 17;
+const SLIDE_SLOW = 9.3;
 export const SLIDE_TIME = 0.28;
-const SLIDE_LEG = 0.25;
+const SLIDE_LEG = 0.4;
 /** Missed: he is on the ground, next to no speed and no tackle for this long (seconds), up again over the last part of it. */
 const DOWN_TIME = 1.1;
 const DOWN_UP = 0.35;
@@ -126,6 +127,30 @@ const FLOORED = 0.15;
 const SLIDE_GUARD = 0.2;
 /** Pressed a moment too early (still off balance), a slide goes in as soon as it can, for this long (seconds). */
 const SLIDE_WAIT = 0.2;
+/**
+ * The hop: flick the stick any way just before a tackle lands and he goes over it, ball and all. In the air this long
+ * (seconds), this fast, safe a moment longer; then he is away at this much more than his usual pace for a while.
+ */
+export const HOP_TIME = 0.42;
+const HOP_SPEED = 11.4;
+const HOP_GUARD = 0.12;
+const HOP_COOLDOWN = 1.6;
+const HOP_DASH = 0.6;
+const HOP_PACE = 1.12;
+/** How high the ball goes with him (m). */
+const HOP_BALL = 1.3;
+/** Only in the last moment: no sooner than this before the tackle gets to him (seconds). */
+const HOP_EARLY = 0.32;
+/**
+ * A flick: the stick this far from where it has been lately (about this many seconds). It counts for this long, in
+ * case the tackle is just about to start. Wasted near an opponent, there is no other for a moment: no wriggling.
+ */
+const FLICK = 0.75;
+const FLICK_MEMORY = 0.1;
+const FLICK_KEEP = 0.16;
+const FLICK_AGAIN = 0.5;
+/** A tackle he could still hop over takes this long to get the ball once it is there (seconds): thumbs are late, screens too. */
+const TOO_LATE = 0.075;
 /** Chasing the ball he stretches for it (m), and finds this much extra pace once he is this close (m). */
 const CHASE_LEG = 0.2;
 const CHASE_BURST = 1.07;
@@ -152,7 +177,7 @@ const LIFT = 0.86;
  * back), from further off than this (m). Any closer and he is near enough to play the ball: fair.
  */
 const BACK = -0.57;
-const FAR_OFF = 1.8;
+const FAR_OFF = 2.3;
 /** And he is still behind him when he gets there (within 63 degrees). */
 const STILL_BEHIND = -0.45;
 /**
@@ -225,6 +250,10 @@ export interface Human {
   slide: number;
   /** A shot let go while our pass was still coming: struck first time when the ball arrives. */
   strike: { col: -1 | 0 | 1; high: boolean; power: number; bend: number } | null;
+  /** Where the stick has been lately; a flick of it that still counts, and for how long; and seconds until the next one does. */
+  calm: { x: number; y: number };
+  flick: { x: number; y: number; t: number };
+  flickCd: number;
   /** Seconds during which control won't switch on its own (after a manual switch). */
   lockSwitch: number;
   wasChasing: boolean;
@@ -313,6 +342,14 @@ export class MatchSim {
   private readonly slideDir: { x: number; y: number }[] = [];
   readonly down: number[] = [];
   private readonly cutCd: number[] = [];
+  /** Hopping over a tackle: seconds left in the air, and until he can again. */
+  readonly hopT: number[] = [];
+  private readonly hopCd: number[] = [];
+  /** A tackle that has got to a human on the ball, and the seconds he has left to do something about it. */
+  private landing: { by: number; on: number; slid: boolean; t: number } | null = null;
+  /** The silk between those who have passed to each other (see thread.ts), and seconds left of being tied up in it. */
+  readonly thread = new Thread();
+  readonly tied: number[] = [];
   /** Computer players' legs, 1 = fresh: sprinting tires them, easing off brings them back (see tire). */
   readonly legs: number[] = [];
   /** Whose tackle, now going in, started from where it is a foul (see foulFrom). */
@@ -356,6 +393,9 @@ export class MatchSim {
         this.slideDir.push({ x: 0, y: 0 });
         this.down.push(0);
         this.cutCd.push(0);
+        this.hopT.push(0);
+        this.hopCd.push(0);
+        this.tied.push(0);
       }
     }
     // The computer picks its own plans; possession is for seeing out a lead (see adaptTactics).
@@ -390,6 +430,9 @@ export class MatchSim {
       aim: null,
       slide: 0,
       strike: null,
+      calm: { x: 0, y: 0 },
+      flick: { x: 0, y: 0, t: 0 },
+      flickCd: 0,
       lockSwitch: 0,
       wasChasing: false,
     });
@@ -472,6 +515,10 @@ export class MatchSim {
     this.slideT.fill(0);
     this.down.fill(0);
     this.cutCd.fill(0);
+    this.hopT.fill(0);
+    this.hopCd.fill(0);
+    this.landing = null;
+    this.unravel();
     this.plans[0] = newPlan();
     this.plans[1] = newPlan();
     for (let i = 0; i < this.brain.length; i++) this.brain[i] = newBrain();
@@ -480,6 +527,7 @@ export class MatchSim {
       h.passHold = -1;
       h.aim = null;
       h.slide = 0;
+      h.flick.t = h.flickCd = 0;
       h.lockSwitch = 0;
     }
     for (const p of this.players) {
@@ -580,20 +628,21 @@ export class MatchSim {
       if (mine(h.controlled)) return h.controlled;
     }
     // Just picked by hand, or chasing the ball: keep that player.
-    if (mine(h.controlled) && (h.lockSwitch > 0 || this.chasing(h))) return h.controlled;
+    if (mine(h.controlled) && this.tied[h.controlled] <= 0 && (h.lockSwitch > 0 || this.chasing(h))) return h.controlled;
     let best = -1;
     let bestD = Infinity;
     for (let i = h.team * PLAYERS_PER_TEAM + 1; i < (h.team + 1) * PLAYERS_PER_TEAM; i++) {
       if (taken.has(i)) continue;
       const p = this.players[i];
-      const d = Math.hypot(p.x - b.x, p.y - b.y);
+      // Somebody who is tied up is the last one you want to be.
+      const d = Math.hypot(p.x - b.x, p.y - b.y) + (this.tied[i] > 0 ? 9 : 0);
       if (d < bestD) {
         bestD = d;
         best = i;
       }
     }
     const cur = h.controlled;
-    if (!force && mine(cur)) {
+    if (!force && mine(cur) && this.tied[cur] <= 0) {
       // Hysteresis: only switch when someone is clearly closer, so control doesn't flicker.
       const cp = this.players[cur];
       const cd = Math.hypot(cp.x - b.x, cp.y - b.y);
@@ -610,7 +659,7 @@ export class MatchSim {
     const mates: number[] = [];
     for (let j = h.team * PLAYERS_PER_TEAM + 1; j < (h.team + 1) * PLAYERS_PER_TEAM; j++)
       if (!taken.has(j) && !offstage(this.players[j])) mates.push(j);
-    const dist = (j: number) => Math.hypot(this.players[j].x - b.x, this.players[j].y - b.y);
+    const dist = (j: number) => Math.hypot(this.players[j].x - b.x, this.players[j].y - b.y) + (this.tied[j] > 0 ? 9 : 0);
     mates.sort((a, c) => dist(a) - dist(c));
     const next = mates[0] === h.controlled && mates.length > 1 ? mates[1] : mates[0];
     if (next === undefined) return;
@@ -776,7 +825,7 @@ export class MatchSim {
       (b.owner < 0 && b.passTarget < 0 && b.lastTouch >= 0 && this.teamOf(b.lastTouch) === p.team)
     )
       return false;
-    if (this.slideT[i] > 0 || this.down[i] > 0 || p.stun > 0 || p.tackleCd > 0 || p.role === 0) return false;
+    if (this.slideT[i] > 0 || this.down[i] > 0 || p.stun > 0 || p.tackleCd > 0 || p.role === 0 || this.tied[i] > 0) return false;
     // At where the ball will be when he gets there.
     const o = b.owner >= 0 ? this.players[b.owner] : null;
     const at = o ?? b;
@@ -819,6 +868,88 @@ export class MatchSim {
     this.cutCd[i] = CUT_COOLDOWN;
     this.call(i, 'cut');
     return true;
+  }
+
+  /** Seconds until a tackle that somebody has thrown himself into (or is crouching for) gets to player i, or Infinity. */
+  tackleDue(i: number): number {
+    const p = this.players[i];
+    let due = Infinity;
+    this.players.forEach((q, j) => {
+      if (q.team === p.team || q.stun > 0) return;
+      const br = this.brain[j];
+      const dx = p.x - q.x;
+      const dy = p.y - q.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const gap = Math.max(0, d - TACKLE);
+      const slide = this.slideT[j] > 0;
+      if (slide || br.lunge > 0) {
+        const [x, y] = slide ? [this.slideDir[j].x, this.slideDir[j].y] : [br.lx, br.ly];
+        // Going past him, or falling short.
+        if (gap > 0 && (x * dx + y * dy) / d < 0.3) return;
+        const t = gap / (slide ? SLIDE_FAST : LUNGE_SPEED);
+        if (t < (slide ? this.slideT[j] : br.lunge) + 0.1) due = Math.min(due, t);
+      } else if (br.windup > 0 && d < 4.2) due = Math.min(due, br.windup + gap / LUNGE_SPEED);
+    });
+    return due;
+  }
+
+  /** Over the tackle, that way, with the ball. False if he can't: no ball, or he has only just done it. */
+  hop(i: number, dx: number, dy: number): boolean {
+    if (this.ball.owner !== i || this.hopT[i] > 0 || this.hopCd[i] > 0) return false;
+    const p = this.players[i];
+    const l = Math.hypot(dx, dy) || 1;
+    Object.assign(p, { fx: dx / l, fy: dy / l, sprinting: false, protect: Math.max(p.protect, HOP_TIME + HOP_GUARD) });
+    this.cutT[i] = 0;
+    this.hopT[i] = HOP_TIME;
+    this.hopCd[i] = HOP_COOLDOWN;
+    this.call(i, 'hop');
+    return true;
+  }
+
+  /** Watches the sticks for a flick, and if a tackle is about to land on that man, he hops over it. */
+  private flicks(inputs: ReadonlyMap<number, Input>): void {
+    for (const h of this.humans.values()) {
+      const { mx, my } = inputs.get(h.slot) ?? NO_INPUT;
+      const far = Math.hypot(mx - h.calm.x, my - h.calm.y);
+      const k = 1 - Math.exp(-DT / FLICK_MEMORY);
+      h.calm.x += (mx - h.calm.x) * k;
+      h.calm.y += (my - h.calm.y) * k;
+      h.flickCd = Math.max(0, h.flickCd - DT);
+      const i = h.controlled;
+      if (i < 0 || this.ball.owner !== i) {
+        h.flick.t = 0;
+        continue;
+      }
+      if (h.flick.t > 0) {
+        h.flick.t = Math.max(0, h.flick.t - DT);
+        if (h.flick.t <= 0 && this.crowded(i, 6)) h.flickCd = FLICK_AGAIN;
+      } else if (h.flickCd <= 0 && far > FLICK && Math.hypot(mx, my) > 0.6) h.flick = { x: mx, y: my, t: FLICK_KEEP };
+      if (h.flick.t > 0 && this.tackleDue(i) < HOP_EARLY && this.hop(i, h.flick.x, h.flick.y)) h.flick.t = 0;
+    }
+  }
+
+  /** A pass has found its man: the thread goes on to him, and if that closes a loop, whoever is in it is tied up. */
+  private spin(from: number, to: number): void {
+    // (The keeper's throw is where a move starts, not part of the web.)
+    if (this.players[from].role === 0) return this.thread.clear();
+    const loop = this.thread.pass(from, to);
+    const men = loop ? caughtIn(this.players, loop).filter((j) => this.tied[j] <= 0) : [];
+    if (!loop || !men.length) return;
+    for (const j of men) {
+      this.tied[j] = TIE_TIME;
+      this.slideT[j] = 0;
+      Object.assign(this.brain[j], { windup: 0, lunge: 0, contain: 0 });
+      this.players[j].sprinting = false;
+    }
+    this.thread.used();
+    this.emit({ type: 'tie', loop, men });
+    this.call(to, 'thread');
+  }
+
+  /** The ball is gone: no more threads, and nobody is held by one. */
+  private unravel(): void {
+    this.thread.clear();
+    this.tied.fill(0);
   }
 
   /** Something worth shouting about, shown over the player. */
@@ -974,6 +1105,7 @@ export class MatchSim {
     this.ball.flying = false;
     this.state = 'duel';
     this.stateT = 0;
+    this.unravel();
     this.emit({ type: 'kick', x: this.ball.x, y: this.ball.y, power: 14 + 16 * power });
     this.emit({ type: 'shot', by: i, area });
     return true;
@@ -1011,6 +1143,8 @@ export class MatchSim {
         if (this.tick % 60 === 0) this.adaptTactics();
         this.fever.tick(DT);
         this.setOffFever(inputs);
+        this.thread.tick(this.players, DT);
+        this.flicks(inputs);
         this.handleHumanActions(inputs);
         this.movePlayers(inputs, false);
         this.updateBall();
@@ -1106,6 +1240,9 @@ export class MatchSim {
     };
     this.state = 'freekick';
     this.stateT = 0;
+    this.hopT.fill(0);
+    this.landing = null;
+    this.unravel();
     this.passTo = null;
     this.flight = null;
     this.runner = -1;
@@ -1392,6 +1529,7 @@ export class MatchSim {
       p.protect = Math.max(0, p.protect - DT);
       this.noPickup[i] = Math.max(0, this.noPickup[i] - DT);
       this.cutCd[i] = Math.max(0, this.cutCd[i] - DT);
+      this.hopCd[i] = Math.max(0, this.hopCd[i] - DT);
       this.beyond[i] = this.ball.owner !== i && pastLine(this.players, i, this.ball.y) ? this.beyond[i] + DT : 0;
       let dvx = 0;
       let dvy = 0;
@@ -1411,6 +1549,15 @@ export class MatchSim {
         burst = true;
         p.sprinting = false;
         if (this.slideT[i] <= 0) this.down[i] = p.tackleCd = DOWN_TIME;
+      } else if (this.hopT[i] > 0) {
+        // In the air. The stick may still be on its way as he takes off: he goes where it ends up.
+        const inp = this.hopT[i] > HOP_TIME - 0.08 ? inputs.get(p.human) : undefined;
+        const mag = inp ? Math.hypot(inp.mx, inp.my) : 0;
+        if (inp && mag > 0.6) Object.assign(p, { fx: inp.mx / mag, fy: inp.my / mag });
+        this.hopT[i] = Math.max(0, this.hopT[i] - DT);
+        dvx = p.fx * HOP_SPEED;
+        dvy = p.fy * HOP_SPEED;
+        burst = true;
       } else if (this.cutT[i] > 0) {
         // Mid-cut: committed to it for a moment.
         this.cutT[i] -= DT;
@@ -1514,6 +1661,18 @@ export class MatchSim {
           p.sprinting = false;
         }
       }
+      if (this.tied[i] > 0) {
+        // Tied up: he drags himself along.
+        this.tied[i] = Math.max(0, this.tied[i] - DT);
+        dvx *= TIE_SLOW;
+        dvy *= TIE_SLOW;
+        burst = p.sprinting = false;
+      }
+      if (!burst && this.ball.owner === i && this.hopCd[i] > HOP_COOLDOWN - HOP_TIME - HOP_DASH) {
+        // Down on the other side of him, and gone.
+        dvx *= HOP_PACE;
+        dvy *= HOP_PACE;
+      }
       if (!burst && p.role !== 0 && this.fever.on(p.team)) {
         dvx *= FEVER_SPEED;
         dvy *= FEVER_SPEED;
@@ -1570,7 +1729,8 @@ export class MatchSim {
         const d = Math.hypot(dx, dy);
         const min = PLAYER_R * 2;
         // A player who just lost the ball doesn't block anyone: the winner can run straight on with it.
-        if (d > 0 && d < min && pa.stun <= 0 && pb.stun <= 0) {
+        // (Nor is anybody in the way of a man in the air.)
+        if (d > 0 && d < min && pa.stun <= 0 && pb.stun <= 0 && this.hopT[a] <= 0 && this.hopT[b] <= 0) {
           const push = (min - d) / 2;
           pa.x -= (dx / d) * push;
           pa.y -= (dy / d) * push;
@@ -1634,7 +1794,8 @@ export class MatchSim {
     b.y = Math.max(-HALF_L + 0.25, Math.min(HALF_L - 0.25, b.y));
     b.vx = p.vx;
     b.vy = p.vy;
-    b.z = 0;
+    const up = this.hopT[b.owner] / HOP_TIME;
+    b.z = 4 * up * (1 - up) * HOP_BALL;
     b.vz = 0;
   }
 
@@ -1770,8 +1931,13 @@ export class MatchSim {
     if (best >= 0) {
       const passer = b.lastTouch;
       const mine = this.teamOf(best);
-      if (passer >= 0 && this.teamOf(passer) !== mine) this.fever.lost(this.teamOf(passer));
-      else if (b.passTarget === best && passer >= 0) this.fever.pass(mine, passer, best);
+      if (passer >= 0 && this.teamOf(passer) !== mine) {
+        this.fever.lost(this.teamOf(passer));
+        this.unravel();
+      } else if (b.passTarget === best && passer >= 0) {
+        this.fever.pass(mine, passer, best);
+        this.spin(passer, best);
+      }
       if (passer >= 0 && this.teamOf(passer) !== mine) {
         this.emit({ type: 'steal', by: best });
         if (b.passTarget >= 0 && this.players[best].role !== 0) this.call(best, this.wonBack(mine) ? 'winback' : 'intercept');
@@ -1850,7 +2016,10 @@ export class MatchSim {
 
   private tackles(): void {
     const o = this.ball.owner;
-    if (o < 0) return;
+    if (o < 0 || this.hopT[o] > 0 || this.landing?.on !== o) this.landing = null;
+    // (In the air he is over the top of them all.)
+    if (o < 0 || this.hopT[o] > 0) return;
+    if (this.landing && (this.landing.t -= DT) <= 0) return this.winBall(this.landing.by, o, this.landing.slid);
     const owner = this.players[o];
     const guarded = owner.protect > 0 || owner.role === 0;
     // A slide gets through sooner, but never through a cut.
@@ -1858,7 +2027,7 @@ export class MatchSim {
     const slideOff = owner.role === 0 || cutting || owner.protect > SLIDE_GUARD;
     for (const i of this.order()) {
       const p = this.players[i];
-      if (p.team === owner.team) continue;
+      if (p.team === owner.team || this.tied[i] > 0) continue;
       const touching = Math.hypot(p.x - owner.x, p.y - owner.y) < TACKLE + this.stretch(i);
       if (p.tackleCd > 0) {
         // Still leaning on the carrier: the wait doesn't run out until they step away.
@@ -1870,36 +2039,50 @@ export class MatchSim {
         return;
       }
       if (touching && !(this.slideT[i] > 0 ? slideOff : guarded)) {
-        // A touch takes the ball. The loser just stops for a moment: no shove.
-        this.fever.lost(owner.team);
-        this.ball.owner = i;
-        this.ball.lastTouch = i;
-        p.protect = STEAL_GUARD;
-        this.aiTimer[i] = FIRST_TOUCH;
-        // The loser can't touch the ball for a moment (no tackle, no picking up a pass): the winner gets away.
         const slid = this.slideT[i] > 0;
-        const late = slid ? FLOORED : 0;
-        this.slideT[i] = 0;
-        this.down[i] = slid ? GET_UP : 0;
-        owner.tackleCd = RETACKLE + late;
-        this.noPickup[o] = RETACKLE + late;
-        owner.vx = 0;
-        owner.vy = 0;
-        owner.stun = STUN + late;
-        p.stun = 0;
-        // The winner turns away with the ball instead of leaving it at the loser's feet.
-        // If they keep running at the loser, they go straight through (see movePlayers).
-        const d = Math.hypot(p.x - owner.x, p.y - owner.y) || 1;
-        p.fx = (p.x - owner.x) / d;
-        p.fy = (p.y - owner.y) / d;
-        owner.sprinting = false;
-        this.emit({ type: 'steal', by: i });
-        this.call(i, slid ? 'slide' : this.wonBack(p.team) ? 'winback' : 'tackle');
-        this.stickBall();
-        this.assignControl(true);
-        return;
+        const h = this.humans.get(owner.human);
+        if (h && h.flickCd <= 0 && this.hopCd[o] <= 0 && (slid || this.brain[i].lunge > 0)) {
+          // Thrown himself into it, and there is still time to hop over him: just.
+          this.landing ??= { by: i, on: o, slid, t: TOO_LATE };
+          return;
+        }
+        return this.winBall(i, o, slid);
       }
     }
+  }
+
+  /** A touch takes the ball. The loser just stops for a moment: no shove. */
+  private winBall(i: number, o: number, slid: boolean): void {
+    const p = this.players[i];
+    const owner = this.players[o];
+    this.landing = null;
+    this.fever.lost(owner.team);
+    this.unravel();
+    this.ball.owner = i;
+    this.ball.lastTouch = i;
+    p.protect = STEAL_GUARD;
+    p.tackleCd = 0;
+    this.aiTimer[i] = FIRST_TOUCH;
+    // The loser can't touch the ball for a moment (no tackle, no picking up a pass): the winner gets away.
+    const late = slid ? FLOORED : 0;
+    this.slideT[i] = 0;
+    this.down[i] = slid ? GET_UP : 0;
+    owner.tackleCd = RETACKLE + late;
+    this.noPickup[o] = RETACKLE + late;
+    owner.vx = 0;
+    owner.vy = 0;
+    owner.stun = STUN + late;
+    p.stun = 0;
+    // The winner turns away with the ball instead of leaving it at the loser's feet.
+    // If they keep running at the loser, they go straight through (see movePlayers).
+    const d = Math.hypot(p.x - owner.x, p.y - owner.y) || 1;
+    p.fx = (p.x - owner.x) / d;
+    p.fy = (p.y - owner.y) / d;
+    owner.sprinting = false;
+    this.emit({ type: 'steal', by: i });
+    this.call(i, slid ? 'slide' : this.wonBack(p.team) ? 'winback' : 'tackle');
+    this.stickBall();
+    this.assignControl(true);
   }
 
   private keeperDistribution(): void {
