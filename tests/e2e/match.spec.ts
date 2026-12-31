@@ -537,7 +537,8 @@ test('Wi-Fi: one phone hosts, another joins, both play the same match', async ({
   await expect.poll(async () => (await view(joinPage))!.tactics[1]).toEqual(want);
   await joinPage.click('#resume');
   await expect(hostPage.locator('#paused')).toHaveCount(0);
-  await expect.poll(async () => (await view(hostPage))!.clock).toBeLessThan(stopped);
+  // Sam may just have won a free kick: nobody plays it here, and the clock waits for him (12 seconds at most).
+  await expect.poll(async () => (await view(hostPage))!.clock, { timeout: 20_000 }).toBeLessThan(stopped);
 
   // Sam sets off red's fever: his screen burns gold, the host's red.
   await hostPage.evaluate(() => {

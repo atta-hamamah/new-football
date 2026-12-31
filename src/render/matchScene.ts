@@ -20,6 +20,8 @@ export const PX = 22; // world pixels per metre
 const GOAL_DEPTH = 1.8;
 /** Camera zoom: high enough to see most of the pitch, close enough to read the players; it follows the ball. */
 const BASE_ZOOM = 0.77;
+/** Flames and sparks a second behind a fireball. */
+const FLAMES = 430;
 
 export interface TeamKit {
   color: number;
@@ -218,6 +220,8 @@ export class MatchScene implements Scene {
   private readonly camera = new Camera();
   private zoom = BASE_ZOOM;
   private ballSpin = 0;
+  /** Flames of a fireball still to be lit. */
+  private fuel = 0;
   private ripple: { side: number; y: number; t: number } | null = null;
   /** Edge markers for teammates outside the view (by player index). */
   private readonly markers = new Container();
@@ -1222,9 +1226,9 @@ export class MatchScene implements Scene {
         tg.moveTo(a.x, a.y)
           .lineTo(c.x, c.y)
           .stroke({
-            width: br * 2 * t * (fire ? 1.5 : 1),
+            width: br * 2 * t * (fire ? 1.15 : 1),
             color: fire ? mix(0xb81800, 0xff8a1f, t) : 0xffffff,
-            alpha: t * (fire ? 0.85 : shot ? 0.7 : 0.35),
+            alpha: t * (fire ? 0.6 : shot ? 0.7 : 0.35),
             cap: fire ? 'round' : 'butt',
           });
       }
@@ -1236,23 +1240,25 @@ export class MatchScene implements Scene {
       const dirx = prev ? b.x - prev.x : 0;
       const diry = prev ? b.y - lift - prev.y : 0;
       const l = Math.hypot(dirx, diry) || 1;
-      for (let k = 0; k < 12; k++) {
-        const spark = k >= 10;
+      // So many a second, not a frame: a fast screen would burn twice as bright.
+      this.fuel = Math.min(12, this.fuel + dt * FLAMES);
+      for (; this.fuel >= 1; this.fuel--) {
+        const spark = Math.random() < 0.14;
         this.emit({
           x: b.x + (Math.random() - 0.5) * br,
           y: b.y - lift + (Math.random() - 0.5) * br,
           vx: (-dirx / l) * (120 + Math.random() * 160) + (Math.random() - 0.5) * (spark ? 200 : 60),
           vy: (-diry / l) * (120 + Math.random() * 160) + (Math.random() - 0.5) * (spark ? 200 : 60),
-          life: spark ? 0.3 : 0.22 + Math.random() * 0.3,
+          life: spark ? 0.25 : 0.16 + Math.random() * 0.2,
           color: 0xffe9a8,
-          size: spark ? 1.5 + Math.random() : br * (0.9 + Math.random() * 0.8),
+          size: spark ? 1.5 + Math.random() : br * (0.7 + Math.random() * 0.55),
           grow: spark ? 0 : -br * 2.2,
           drag: 2,
           flame: !spark,
         });
       }
-      glow.add(b.x, b.y - lift, br * 5, br * 5, 0xff4a00, 0.4);
-      glow.add(b.x, b.y - lift, br * 2.4, br * 2.4, 0xffb347, 0.35);
+      glow.add(b.x, b.y - lift, br * 3.8, br * 3.8, 0xff4a00, 0.28);
+      glow.add(b.x, b.y - lift, br * 2.1, br * 2.1, 0xffb347, 0.28);
     }
     shadow.end();
     glow.end();

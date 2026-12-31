@@ -143,6 +143,8 @@ const WALL_WIDTH = 0.5;
 const FOUL_STOP = 1.2;
 const FREE_WAIT = 0.6;
 const FREE_LIMIT = 12;
+/** A shot with less than this behind it is a gift to the keeper from outside the box. */
+const WEAK = 0.45;
 /** Hit high and no harder than this, the ball goes over the wall. */
 const LIFT = 0.86;
 /**
@@ -153,6 +155,15 @@ const BACK = -0.57;
 const FAR_OFF = 1.8;
 /** And he is still behind him when he gets there (within 63 degrees). */
 const STILL_BEHIND = -0.45;
+/**
+ * The computer's keeper, easy to hard: how often he reads the side of a shot from outside the box and from inside it,
+ * and how much more often when it is weak or straight at him from outside. On hard he never lets one of those in.
+ */
+const KEEPER = [
+  { long: 0.3, box: 0.2, gift: 0.2 },
+  { long: 0.5, box: 0.37, gift: 0.27 },
+  { long: 0.76, box: 0.6, gift: 1 },
+];
 /** This near the ball (m) the tackler has got to it: hard, but fair. */
 const GOT_BALL = 1.6;
 /** Seconds of celebration after a goal. */
@@ -1974,7 +1985,7 @@ export class MatchSim {
     }
 
     if (d.tick >= d.ticks) {
-      d.outcome = resolveDuel(d.area, d.zone, d.dive ?? null, d.power);
+      d.outcome = resolveDuel(d.area, d.zone, d.dive ?? null, d.power, d.keeperHuman || this.cfg.difficulty === 2);
       if (d.outcome === 'goal') this.goalScored(d.team, d.shooter);
       else {
         this.emit({ type: 'save', by: this.keeperOf(defending) });
@@ -1993,9 +2004,11 @@ export class MatchSim {
 
   /** Computer keeper guesses; harder difficulty reads shots better. */
   private aiDive(d: Duel): Zone {
-    const base = d.area === 'long' ? 0.66 : d.area === 'danger' ? 0.5 : 0.3;
+    const k = KEEPER[this.cfg.difficulty];
+    const gift = d.area === 'long' && d.power < FIREBALL && (d.power < WEAK || d.zone.col === 0);
+    const base = d.area === 'long' ? k.long + (gift ? k.gift : 0) : k.box;
     // Harder shots are harder to read, and so are bent ones.
-    const pCol = base + (this.cfg.difficulty - 1) * 0.1 - (d.power - 0.6) * 0.3 - (Math.abs(d.bend) / MAX_BEND) * 0.1 - d.caught * 0.6;
+    const pCol = base - (d.power - 0.6) * 0.3 - (Math.abs(d.bend) / MAX_BEND) * 0.1 - d.caught * 0.6;
     const col = this.rng.chance(pCol)
       ? d.zone.col
       : (([-1, 0, 1] as const).filter((c) => c !== d.zone.col)[this.rng.int(0, 1)] as -1 | 0 | 1);
@@ -2024,14 +2037,15 @@ export class MatchSim {
  * - six-yard box ("impossible area"): always a goal;
  * - penalty box ("danger area"): keeper must match direction AND height;
  * - outside the box ("long area"): keeper must match direction; shots down the middle are
- *   saved, and so are weak (barely charged) shots, unless it's a full-power fireball.
+ *   saved, and so are weak (barely charged) shots, unless it's a full-power fireball. An easy or normal
+ *   computer keeper isn't that `safe`: if he dives the wrong way, those go in too.
  */
-export function resolveDuel(area: ShotArea, zone: Zone, dive: Zone | null, power = 0.7): 'goal' | 'saved' {
+export function resolveDuel(area: ShotArea, zone: Zone, dive: Zone | null, power = 0.7, safe = true): 'goal' | 'saved' {
   if (area === 'impossible') return 'goal';
   const k: Zone = dive ?? { col: 0, row: 0 };
   if (area === 'long') {
-    if (power < 0.45) return 'saved';
-    if (zone.col === 0 && power < FIREBALL) return 'saved';
+    if (safe && power < WEAK) return 'saved';
+    if (safe && zone.col === 0 && power < FIREBALL) return 'saved';
     return k.col === zone.col ? 'saved' : 'goal';
   }
   return k.col === zone.col && k.row === zone.row ? 'saved' : 'goal';
